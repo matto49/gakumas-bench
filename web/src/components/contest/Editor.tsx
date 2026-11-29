@@ -1,33 +1,65 @@
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Calculator, Copy, Link2, Plus, Save, Trash2, X } from 'lucide-react'
-import { cardName, idolThumbUrl, spriteUrl, useCatalog, useTerms } from '../../lib/catalog'
+import { ArrowLeftRight, ClipboardPaste, Copy, Link2, Plus, Save, Trash2, X } from 'lucide-react'
+import { cardName, idolThumbUrl, spriteUrl, useAltCatalog, useCatalog, useLang, useTerms } from '../../lib/catalog'
+import type { Catalog } from '../../lib/api'
 import type { DeckCard } from '../../lib/assist'
 import {
-  combine, emptyLoadout, packGC1, planFits, saveLoadout, seasonLabel, stagePlan,
-  type ContestLoadout, type ContestSeasons,
+  defaultLoadout, defaultParams, firstFittingStage, isDefaultParams, packGC1, parseGC1, planFits, saveLoadout, seasonLabel,
+  srcOf, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type IssueField, type Quad,
 } from '../../lib/contest'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Picker, type PickItem } from '../assist/Picker'
-import { CustomizeDialog, NumInput } from '../assist/Editor'
+import { CustomizeDialog } from '../assist/Editor'
 import { Select } from '../Select'
 import { cx, IdolThumb } from '../ui'
 import { PlanText, StageBar, StageItems } from './Common'
 
 type Pick = null | 'idol' | 'item' | 'main' | 'sub'
 
+/** 局数：常用几档 + 手填；服务器收 10–2000 局（server/contest.go） */
+export const RUN_PRESETS = [100, 500, 1000, 2000]
+export const RUN_LIMITS: [number, number] = [10, 2000]
+export const clampRuns = (n: number) => Math.max(RUN_LIMITS[0], Math.min(RUN_LIMITS[1], Math.round(Number.isFinite(n) ? n : 1000)))
+/** 手填的局数：空着或不是数字就保留原来的局数（Number('') 是 0，原来会被夹成 10 局还记进本机设置） */
+const runsFrom = (text: string, prev: number) => {
+  const n = Number(text)
+  return text.trim() === '' || !Number.isFinite(n) ? prev : clampRuns(n)
+}
+
+const RARITY_ORDER = ['L', 'SSR', 'SR', 'R', 'N']
+const rarityRank = (r?: string) => { const i = RARITY_ORDER.indexOf(r ?? ''); return i < 0 ? RARITY_ORDER.length : i }
+
+/** 偶像卡名里的角色名：目录写成「【卡名】角色名」 */
+const charOf = (name: string) => name.split('】')[1]?.trim() || name
+
+/** 所有偶像卡的固有技能卡和固有 P 道具：选卡时别的偶像的固有物不列出来 */
+function signatures(cat: Catalog | null) {
+  const cards = new Set<string>(), items = new Set<string>()
+  for (const d of Object.values(cat?.idols ?? {})) {
+    if (d.card) cards.add(d.card)
+    if (d.item) items.add(d.item)
+    if (d.item_up) items.add(d.item_up)
+  }
+  return { cards, items }
+}
+
 /** 竞技场编成：舞台 → 偶像卡 → 数值 → P 道具 → 主 / 副回忆技能卡 → 局数和操作 */
-export function Editor({ seasons, value, onChange, runs, setRuns, onRun, blocked, busy }: {
+export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problems, busy, stale }: {
   seasons: ContestSeasons
   value: ContestLoadout
   onChange: (l: ContestLoadout) => void
   runs: number
   setRuns: (n: number) => void
-  onRun: () => void
-  /** 不能模拟的原因；null = 可以 */
-  blocked: string | null
+  /** 局数随按下时的手填值一起给 */
+  onRun: (runs: number) => void
+  /** 不能模拟的地方（空 = 可以），每条标在对应的输入上 */
+  problems: { field: IssueField; text: string }[]
   busy: boolean
+  /** 下面的结果是改编成之前算的 */
+  stale: boolean
 }) {
   const cat = useCatalog()
   const terms = useTerms()
@@ -37,42 +69,126 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, blocked
   const stage = season?.stages[l.stage]
   const idol = cat?.idols[l.idol]
   const idolOk = !l.idol || planFits(stage, idol?.plan)
+  const fitIdx = l.idol && !idolOk ? firstFittingStage(season, idol?.plan) : null
   const [pick, setPick] = useState<Pick>(null)
   const [custom, setCustom] = useState<{ group: 'main' | 'sub'; i: number } | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [runsText, setRunsText] = useState<string | null>(null)
+  const alt = useAltCatalog(pick !== null)
+  const sig = useMemo(() => signatures(cat), [cat])
+  const bad = (f: IssueField) => problems.find((p) => p.field === f)?.text
+  const planName = (p?: string) => (p ? (terms.plan as Record<string, string>)[p] ?? p : '')
 
-  // 选择弹窗的候选：偶像卡按舞台计划，卡和道具按偶像卡计划（加通用）
+  /** 换舞台：数值还是旧舞台的示例值时，跟着换成新舞台的示例值 */
+  const moveTo = (seasonId: string, stageIdx: number, base: ContestLoadout = l): ContestLoadout => {
+    const next = { ...base, season: seasonId, stage: stageIdx }
+    const oldSt = seasons.seasons.find((s) => s.id === base.season)?.stages[base.stage]
+    const newSt = seasons.seasons.find((s) => s.id === seasonId)?.stages[stageIdx]
+    if (isDefaultParams(base, oldSt)) {
+      const p = defaultParams(newSt)
+      return withSrc(next, { main: [p[0], p[1], p[2], DEFAULT_STAMINA], sub: [0, 0, 0, 0] })
+    }
+    return next
+  }
+
+  /** 选偶像卡：换掉上一张的固有 P 道具和固有技能卡，放进这张的；舞台的计划不合时切到这个赛季第一个合的舞台 */
+  const pickIdol = (id: string) => {
+    const prev = cat?.idols[l.idol], next = cat?.idols[id]
+    const prevSig = [prev?.item, prev?.item_up].filter(Boolean)
+    const wasUp = !!prev?.item_up && l.items.includes(prev.item_up)
+    let items = l.items.filter((x) => !prevSig.includes(x))
+    const own = wasUp && next?.item_up ? next.item_up : next?.item
+    const dropped: string[] = []
+    if (own) {
+      const all = [own, ...items.filter((x) => x !== next?.item && x !== next?.item_up)]
+      if (all.length > 4) dropped.push('P 道具最后一个')
+      items = all.slice(0, 4)
+    }
+    const drop = (xs: DeckCard[]) => xs.filter((c) => c.id !== prev?.card)
+    let main = drop(l.main)
+    let sub = drop(l.sub)
+    if (next?.card && !main.some((c) => c.id === next.card) && !sub.some((c) => c.id === next.card)) {
+      const sig = { id: next.card, up: 0, cz: [] }
+      if (main.length < 6) main = [sig, ...main]
+      else if (sub.length < 6) sub = [sig, ...sub] // 主回忆满了：固有技能卡放副回忆，不挤掉已选的卡
+      else { main = [sig, ...main].slice(0, 6); dropped.push('主回忆最后一张技能卡') }
+    }
+    if (dropped.length) toast.message('放不下，换掉了一些', { description: `为了放进固有 P 道具 / 技能卡，去掉了${dropped.join('、')}` })
+    let out: ContestLoadout = { ...l, idol: id, items, main, sub }
+    if (season && !planFits(season.stages[l.stage], next?.plan)) {
+      const f = firstFittingStage(season, next?.plan)
+      if (f !== null) {
+        out = moveTo(season.id, f, out)
+        toast.message(`换到了舞台 ${f + 1}`, { description: `这张偶像卡是${planName(next?.plan)}，舞台 ${l.stage + 1} 上不了` })
+      }
+    }
+    onChange(out)
+  }
+
   const items = useMemo((): PickItem[] => {
     if (!cat || !pick) return []
+    const altName = (kind: 'idols' | 'items' | 'cards', id: string) => (alt?.[kind] as Record<string, { name: string }> | undefined)?.[id]?.name
     if (pick === 'idol') {
-      const need = stagePlan(stage)
       return Object.entries(cat.idols)
-        .filter(([, d]) => !need || d.plan === need)
-        .map(([id, d]) => ({ id, name: d.name, sub: [d.rarity, d.plan && (terms.plan as Record<string, string>)[d.plan]].filter(Boolean).join(' · '), img: idolThumbUrl(id) }))
+        .map(([id, d]) => {
+          const fits = planFits(stage, d.plan)
+          const to = fits ? null : firstFittingStage(season, d.plan)
+          return { id, d, fits, to }
+        })
+        .sort((a, b) => Number(b.fits) - Number(a.fits))
+        .map(({ id, d, fits, to }) => ({
+          id, name: d.name, alt: altName('idols', id), img: idolThumbUrl(id), group: charOf(d.name),
+          sub: [d.rarity, planName(d.plan), fits ? '' : to !== null ? `选了会换到舞台 ${to + 1}` : '这个赛季没有合的舞台'].filter(Boolean).join(' · '),
+        }))
     }
     const plan = idol?.plan
     const fits = (p?: string) => !plan || !p || p === plan || p === 'COMMON'
+    const own = (x: string) => x === idol?.card || x === idol?.item || x === idol?.item_up
     if (pick === 'item') {
       return Object.entries(cat.items)
-        .filter(([, d]) => fits(d.plan))
-        .map(([id, d]) => ({ id, name: d.name, sub: d.rarity, text: d.text, img: d.asset ? spriteUrl(d.asset) : undefined }))
+        .filter(([id, d]) => fits(d.plan) && (!sig.items.has(id) || own(id)))
+        .sort(([a, x], [b, y]) => Number(own(b)) - Number(own(a)) || rarityRank(x.rarity) - rarityRank(y.rarity))
+        .map(([id, d]) => ({ id, name: d.name, alt: altName('items', id), sub: d.rarity, text: d.text, img: d.asset ? spriteUrl(d.asset) : undefined, group: own(id) ? '这张偶像卡的' : d.rarity }))
     }
     return Object.entries(cat.cards)
-      .filter(([, c]) => fits(c.plan))
-      .map(([id, c]) => ({ id, name: c.name, sub: [c.rarity, c.plan && (terms.plan as Record<string, string>)[c.plan]].filter(Boolean).join(' · '), text: c.up['0']?.text, img: c.asset ? spriteUrl(c.asset) : undefined }))
-  }, [cat, pick, stage, idol?.plan, terms])
+      .filter(([id, c]) => fits(c.plan) && (!sig.cards.has(id) || own(id)))
+      .sort(([a, x], [b, y]) => Number(own(b)) - Number(own(a)) || rarityRank(x.rarity) - rarityRank(y.rarity))
+      .map(([id, c]) => ({
+        id, name: c.name, alt: altName('cards', id), group: own(id) ? '固有' : c.rarity,
+        sub: [c.rarity, c.plan && planName(c.plan)].filter(Boolean).join(' · '), text: c.up['0']?.text, img: c.asset ? spriteUrl(c.asset) : undefined,
+      }))
+  }, [cat, alt, pick, stage, season, idol, sig, terms])
 
   const onPick = (id: string) => {
-    if (pick === 'idol') { set({ idol: id }); setPick(null); return }
-    if (pick === 'item') { if (l.items.length < 4) set({ items: [...l.items, id] }); return }
+    if (pick === 'idol') { pickIdol(id); setPick(null); return }
+    if (pick === 'item') { if (l.items.length < 4 && !l.items.includes(id)) set({ items: [...l.items, id] }); return }
     if (pick === 'main' || pick === 'sub') {
       const xs = l[pick]
       if (xs.length < 6) set({ [pick]: [...xs, { id, up: 0, cz: [] }] } as Partial<ContestLoadout>)
     }
   }
 
+  const setSrc = (row: 'main' | 'sub', i: number, v: number) => {
+    const s = srcOf(l)
+    const next: { main: Quad; sub: Quad } = { main: s.main.slice() as Quad, sub: s.sub.slice() as Quad }
+    next[row][i] = v
+    onChange(withSrc(l, next))
+  }
+
+  const moveCard = (from: 'main' | 'sub', i: number) => {
+    const to = from === 'main' ? 'sub' : 'main'
+    if (l[to].length >= 6) { toast.error(`${to === 'main' ? '主' : '副'}回忆已经 6 张了`); return }
+    onChange({ ...l, [from]: l[from].filter((_, j) => j !== i), [to]: [...l[to], l[from][i]] })
+  }
+
+  const clear = () => {
+    const before = l
+    onChange(defaultLoadout(l.season, l.stage, stage))
+    toast('编成已清空', { action: { label: '撤销', onClick: () => onChange(before) } })
+  }
   const copyCode = async () => {
     await navigator.clipboard.writeText(await packGC1(l))
-    toast.success('编成码已复制', { description: '发给别人，或者贴到分享链接里' })
+    toast.success('编成码已复制', { description: '发给别人，或者在「导入编成码」里贴回来' })
   }
   const copyLink = async () => {
     const code = await packGC1(l)
@@ -85,17 +201,28 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, blocked
     else toast.error('浏览器不让存', { description: '可能是隐私模式或者存储满了' })
   }
 
+  const src = srcOf(l)
+  const guess = isDefaultParams(l, stage)
+
   return (
     <section className="space-y-5 rounded-2xl border border-line bg-surface p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[15px] font-bold text-ink">编成</h2>
+        <LangToggle />
+      </div>
+
       {/* 1. 舞台 */}
-      <Block title="舞台">
+      <Block title="舞台" problem={bad('stage')}>
         <div className="mb-2.5 max-w-xs">
-          <Select label="赛季" value={season?.id ?? ''} onChange={(v) => set({ season: v, stage: 0 })}
+          <Select label="赛季" value={season?.id ?? ''} onChange={(v) => {
+            const s = seasons.seasons.find((x) => x.id === v)
+            onChange(moveTo(v, (idol && firstFittingStage(s, idol.plan)) ?? 0))
+          }}
             options={seasons.seasons.map((s, i) => ({ value: s.id, label: seasonLabel(s), hint: i === 0 ? '最新' : '卡牌效果按现在的版本' }))} />
         </div>
         <div className="grid gap-2 sm:grid-cols-3">
           {season?.stages.map((st, i) => (
-            <button key={i} type="button" aria-pressed={l.stage === i} onClick={() => set({ stage: i })}
+            <button key={i} type="button" aria-pressed={l.stage === i} onClick={() => onChange(moveTo(season.id, i))}
               className={cx('min-h-[44px] cursor-pointer rounded-xl border p-3 text-left transition-colors',
                 l.stage === i ? 'border-brand bg-brand-tint' : 'border-line hover:border-line-strong')}>
               <span className="flex items-baseline justify-between gap-2">
@@ -110,28 +237,57 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, blocked
       </Block>
 
       {/* 2. 偶像卡 */}
-      <Block title="偶像卡" hint="决定角色、计划和推荐效果；只列能上这个舞台的">
-        <button type="button" onClick={() => setPick('idol')}
-          className={cx('flex min-h-[52px] w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-left sm:max-w-md',
-            idolOk ? 'border-line hover:border-line-strong' : 'border-red-500 bg-red-50')}>
-          {l.idol ? <IdolThumb id={l.idol} size={36} /> : <span className="grid size-9 place-items-center rounded-lg bg-surface-3 text-ink-3"><Plus size={16} /></span>}
-          <span className="min-w-0">
-            <span className="block truncate font-semibold text-ink">{l.idol ? idol?.name ?? l.idol : '选偶像卡'}</span>
-            {!idolOk && <span className="block text-[12px] text-red-600">这张卡的计划上不了这个舞台，换一张或换舞台</span>}
-          </span>
-        </button>
+      <Block title="偶像卡" hint="选了会放进它的固有 P 道具和固有技能卡" problem={bad('idol')}>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setPick('idol')}
+            className={cx('flex min-h-[52px] w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-left sm:max-w-md',
+              idolOk ? 'border-line hover:border-line-strong' : 'border-red-500 bg-red-50')}>
+            {l.idol ? <IdolThumb id={l.idol} size={36} /> : <span className="grid size-9 place-items-center rounded-lg bg-surface-3 text-ink-3"><Plus size={16} /></span>}
+            <span className="min-w-0">
+              <span className="block truncate font-semibold text-ink">{l.idol ? idol?.name ?? l.idol : '选偶像卡'}</span>
+              {l.idol && idol?.plan && <span className="block text-[12px] text-ink-3">{planName(idol.plan)}</span>}
+            </span>
+          </button>
+          {fitIdx !== null && (
+            <Button variant="outline" className="h-[44px]" onClick={() => onChange(moveTo(season.id, fitIdx))}>换到舞台 {fitIdx + 1}</Button>
+          )}
+          {idol?.item && idol.item_up && (
+            <div role="group" aria-label="固有 P 道具" className="inline-flex items-center gap-0.5 rounded-full bg-surface-2 p-1 text-[12.5px]">
+              <span className="px-2 text-ink-3">固有 P 道具</span>
+              {([['特训前', idol.item, idol.item_up], ['特训后', idol.item_up, idol.item]] as const).map(([label, on, off]) => (
+                <button key={label} type="button" aria-pressed={l.items.includes(on)}
+                  onClick={() => set({ items: l.items.includes(on) ? l.items : [on, ...l.items.filter((x) => x !== off && x !== on)].slice(0, 4) })}
+                  className={cx('min-h-[32px] cursor-pointer rounded-full px-3 font-semibold', l.items.includes(on) ? 'bg-surface text-ink shadow-[inset_0_0_0_1px_var(--color-line)]' : 'text-ink-2 hover:text-ink')}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </Block>
 
       {/* 3. 数值 */}
-      <Block title="数值" hint="填最终参数（主回忆 + 副回忆 ÷ 5，向下取整）">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          <NumInput label="Vo" value={l.params[0]} onChange={(v) => set({ params: [v, l.params[1], l.params[2]] })} />
-          <NumInput label="Da" value={l.params[1]} onChange={(v) => set({ params: [l.params[0], v, l.params[2]] })} />
-          <NumInput label="Vi" value={l.params[2]} onChange={(v) => set({ params: [l.params[0], l.params[1], v] })} />
-          <NumInput label="体力" value={l.stamina} onChange={(v) => set({ stamina: v })} />
-          <NumInput label="支援加成 %" value={l.support} step={0.01} onChange={(v) => set({ support: v })} />
+      <Block title="数值" hint="主、副回忆各填自己的数值，副回忆按五分之一计入（向下取整）">
+        <div className="space-y-2">
+          {(['main', 'sub'] as const).map((row) => (
+            <div key={row} className="grid grid-cols-[4em_repeat(4,minmax(0,1fr))] items-end gap-2">
+              <span className="pb-3 text-[12.5px] text-ink-2">{row === 'main' ? '主回忆' : '副回忆'}</span>
+              {['Vo', 'Da', 'Vi', '体力'].map((k, i) => (
+                <Num key={k} label={k} value={src[row][i]} onChange={(v) => setSrc(row, i, v)} bad={!!(i < 3 ? bad('params') : bad('stamina'))} />
+              ))}
+            </div>
+          ))}
         </div>
-        <Combiner onApply={(p, s) => set({ params: p, stamina: s })} />
+        <p className="num mt-2 text-[13px] text-ink-2">
+          最终：Vo <b className="text-ink">{l.params[0]}</b> · Da <b className="text-ink">{l.params[1]}</b> · Vi <b className="text-ink">{l.params[2]}</b> · 体力 <b className="text-ink">{l.stamina}</b>
+        </p>
+        {guess && <p className="mt-1 text-[12.5px] text-brand-ink">现在是按这个舞台的审查基准给的示例值，换成你回忆的数值结果才准</p>}
+        {(bad('params') || bad('stamina')) && <p className="mt-1 text-[12.5px] text-red-600">{bad('params') ?? bad('stamina')}</p>}
+        <div className="mt-3 grid max-w-md grid-cols-[minmax(0,10em)_1fr] items-end gap-3">
+          <Num label="支援加成 %" value={l.support} step={0.01} onChange={(v) => set({ support: v })} bad={!!bad('support')} />
+          <p className="pb-1 text-[12px] leading-snug text-ink-3">支援卡强化解锁的「サポートボーナス」，按游戏里显示的百分比填，比如 1.88；不知道就填 0</p>
+        </div>
+        {bad('support') && <p className="mt-1 text-[12.5px] text-red-600">{bad('support')}</p>}
       </Block>
 
       {/* 4. P 道具 */}
@@ -140,7 +296,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, blocked
           {l.items.map((id, i) => {
             const it = cat?.items[id]
             return (
-              <span key={i} className="flex min-h-[44px] items-center gap-2 rounded-lg border border-line py-1 pr-1 pl-1.5 text-[13px]">
+              <span key={i} className="flex min-h-[44px] items-center gap-2 rounded-lg border border-line py-1 pr-1 pl-1.5 text-[13px]" title={altTitle(alt, 'items', id, it?.name)}>
                 {it?.asset && <img src={spriteUrl(it.asset)} alt="" width={30} height={30} className="size-[30px] rounded" />}
                 <span className="max-w-[12em] truncate">{it?.name ?? id}</span>
                 <IconBtn label="删掉" onClick={() => set({ items: l.items.filter((_, j) => j !== i) })}><X size={14} /></IconBtn>
@@ -153,37 +309,56 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, blocked
 
       {/* 5. 技能卡 */}
       {(['main', 'sub'] as const).map((g) => (
-        <Block key={g} title={`${g === 'main' ? '主回忆' : '副回忆'}技能卡 ${l[g].length} / 6`}>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <Block key={g} title={`${g === 'main' ? '主回忆' : '副回忆'}技能卡 ${l[g].length} / 6`} problem={g === 'main' ? bad('cards') : undefined}>
+          <div className="grid gap-2 xl:grid-cols-2">
             {l[g].map((c, i) => (
-              <CardRow key={i} card={c}
+              <CardRow key={i} card={c} altName={altTitle(alt, 'cards', c.id)} moveLabel={g === 'main' ? '移到副回忆' : '移到主回忆'}
                 onUp={() => set({ [g]: l[g].map((x, j) => (j === i ? { ...x, up: x.up ? 0 : 1 } : x)) } as Partial<ContestLoadout>)}
                 onCustom={cat?.cards[c.id]?.custom ? () => setCustom({ group: g, i }) : undefined}
+                onMove={() => moveCard(g, i)}
                 onRemove={() => set({ [g]: l[g].filter((_, j) => j !== i) } as Partial<ContestLoadout>)} />
             ))}
             {l[g].length < 6 && <AddBtn onClick={() => setPick(g)}>加技能卡</AddBtn>}
           </div>
         </Block>
       ))}
+      <p className="-mt-2 text-[12px] text-ink-3">卡的顺序不影响模拟（卡组按卡牌编号排）；同一张不可重复的卡只算主回忆那张</p>
 
       {/* 6. 局数和操作 */}
       <div className="space-y-3 border-t border-line pt-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex min-w-[260px] flex-1 items-center gap-3">
-            <span className="shrink-0 text-[13px] font-semibold text-ink">模拟局数</span>
-            <input type="range" min={10} max={2000} step={10} value={runs} onChange={(e) => setRuns(Number(e.target.value))} className="flex-1 accent-[var(--color-brand)]" aria-label="模拟局数" />
-            <span className="num w-[3.5em] text-right font-semibold">{runs}</span>
-          </label>
-          <label className="block w-full sm:w-56">
-            <span className="sr-only">编成名</span>
-            <Input value={l.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} placeholder="编成名（保存时用，可不填）" className="h-[44px]" />
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[13px] font-semibold text-ink">模拟局数</span>
+          <div role="group" aria-label="模拟局数" className="inline-flex gap-0.5 rounded-full bg-surface-2 p-1">
+            {RUN_PRESETS.map((n) => (
+              <button key={n} type="button" aria-pressed={runs === n} onClick={() => { setRuns(n); setRunsText(null) }}
+                className={cx('num min-h-[36px] cursor-pointer rounded-full px-3 text-[13px] font-semibold', runs === n ? 'bg-surface text-ink shadow-[inset_0_0_0_1px_var(--color-line)]' : 'text-ink-2 hover:text-ink')}>
+                {n}
+              </button>
+            ))}
+          </div>
+          <label className="flex items-center gap-1.5 text-[13px] text-ink-2">
+            <Input type="number" inputMode="numeric" min={RUN_LIMITS[0]} max={RUN_LIMITS[1]} step={10} aria-label={`模拟局数（手填 ${RUN_LIMITS[0]}–${RUN_LIMITS[1]}）`}
+              value={runsText ?? String(runs)} onChange={(e) => setRunsText(e.target.value)}
+              onBlur={() => { if (runsText !== null) { setRuns(runsFrom(runsText, runs)); setRunsText(null) } }}
+              className="num h-[40px] w-[6.5em]" />
+            局
           </label>
         </div>
-        <Button className="h-[48px] w-full text-[15px]" disabled={!!blocked || busy} onClick={onRun}>{busy ? '模拟中…' : '模拟'}</Button>
-        {blocked && <p className="text-center text-[12.5px] text-ink-3">{blocked}</p>}
+        <label className="block w-full sm:max-w-xs">
+          <span className="sr-only">编成名</span>
+          <Input value={l.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} placeholder="编成名（保存时用，可不填）" className="h-[44px]" />
+        </label>
+        <Button className="h-[48px] w-full text-[15px]" disabled={problems.length > 0 || busy}
+          onClick={() => { const n = runsText !== null ? runsFrom(runsText, runs) : runs; setRuns(n); setRunsText(null); onRun(n) }}>
+          {busy ? '模拟中…' : stale ? '重新模拟' : '模拟'}
+        </Button>
+        {problems.length > 0 && (
+          <ul className="space-y-0.5 text-center text-[12.5px] text-red-600">{problems.map((p) => <li key={p.field}>{p.text}</li>)}</ul>
+        )}
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" className="h-[44px]" onClick={() => onChange(emptyLoadout(l.season, l.stage))}><Trash2 size={15} />清空</Button>
+          <Button variant="outline" className="h-[44px]" onClick={clear}><Trash2 size={15} />清空</Button>
           <Button variant="outline" className="h-[44px]" onClick={save}><Save size={15} />保存到本机</Button>
+          <Button variant="outline" className="h-[44px]" onClick={() => setImporting(true)}><ClipboardPaste size={15} />导入编成码</Button>
           <Button variant="outline" className="h-[44px]" onClick={copyLink}><Link2 size={15} />复制分享链接</Button>
           <Button variant="outline" className="h-[44px]" onClick={copyCode}><Copy size={15} />复制编成码</Button>
         </div>
@@ -191,27 +366,65 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, blocked
 
       <Picker open={pick !== null} title={pick === 'idol' ? '选偶像卡' : pick === 'item' ? '加 P 道具' : '加技能卡'} items={items}
         multi={pick === 'item' || pick === 'main' || pick === 'sub'} onPick={onPick} onClose={() => setPick(null)}
-        note={pick === 'main' || pick === 'sub' ? '点一张加一张，可以连续加（最多 6 张）；强化和定制加完后在格子里改' : undefined} />
+        note={pick === 'idol' ? '能上当前舞台的排在前面；选了上不了的会自动换舞台'
+          : pick === 'main' || pick === 'sub' ? '点一张加一张，可以连续加（最多 6 张）；这张偶像卡的固有卡排最前，别的偶像的固有卡不列；强化和定制加完后在格子里改'
+            : pick === 'item' ? '这张偶像卡的固有 P 道具排最前，别的偶像的固有 P 道具不列' : undefined} />
       {custom && l[custom.group][custom.i] && (
         <CustomizeDialog card={l[custom.group][custom.i]} onClose={() => setCustom(null)}
           onChange={(c) => set({ [custom.group]: l[custom.group].map((x, j) => (j === custom.i ? c : x)) } as Partial<ContestLoadout>)} />
       )}
+      <ImportDialog open={importing} onClose={() => setImporting(false)} onLoad={(x) => { onChange(x); setImporting(false) }} />
     </section>
   )
 }
 
-function Block({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+/** 另一种语言的名字（取到了才有），给悬停提示用 */
+function altTitle(alt: Catalog | null, kind: 'cards' | 'items', id: string, name?: string) {
+  const a = (alt?.[kind] as Record<string, { name: string }> | undefined)?.[id]?.name
+  return a && a !== name ? a : undefined
+}
+
+/** 卡名、效果用中文还是日文：和顶栏的「中 / 日」是同一个设置 */
+function LangToggle() {
+  const { lang, setLang } = useLang()
+  return (
+    <div role="group" aria-label="卡名语言" className="inline-flex items-center gap-0.5 rounded-full bg-surface-2 p-1 text-[12.5px]">
+      <span className="px-2 text-ink-3">卡名</span>
+      {([['zh', '中文'], ['ja', '日文']] as const).map(([k, label]) => (
+        <button key={k} type="button" aria-pressed={lang === k} onClick={() => setLang(k)}
+          className={cx('min-h-[32px] cursor-pointer rounded-full px-3 font-semibold', lang === k ? 'bg-surface text-ink shadow-[inset_0_0_0_1px_var(--color-line)]' : 'text-ink-2 hover:text-ink')}>
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Block({ title, hint, problem, children }: { title: string; hint?: string; problem?: string; children: React.ReactNode }) {
   return (
     <div>
-      <h3 className="mb-2 flex flex-wrap items-baseline gap-x-2 text-[14px] font-bold text-ink">{title}{hint && <span className="text-[12px] font-normal text-ink-3">{hint}</span>}</h3>
+      <h3 className="mb-2 flex flex-wrap items-baseline gap-x-2 text-[14px] font-bold text-ink">
+        {title}{hint && <span className="text-[12px] font-normal text-ink-3">{hint}</span>}
+        {problem && <span className="text-[12px] font-normal text-red-600">{problem}</span>}
+      </h3>
       {children}
     </div>
   )
 }
 
+function Num({ label, value, onChange, step = 1, bad }: { label: string; value: number; onChange: (v: number) => void; step?: number; bad?: boolean }) {
+  return (
+    <label className="block min-w-0">
+      <span className="mb-0.5 block text-[11.5px] text-ink-3">{label}</span>
+      <Input type="number" inputMode="decimal" step={step} value={Number.isFinite(value) ? value : 0} aria-invalid={bad || undefined}
+        onChange={(e) => onChange(Number(e.target.value) || 0)} className={cx('num h-[44px]', bad && 'border-red-500 bg-red-50')} />
+    </label>
+  )
+}
+
 function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" aria-label={label} onClick={onClick} className="grid size-[36px] cursor-pointer place-items-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-ink">{children}</button>
+    <button type="button" aria-label={label} title={label} onClick={onClick} className="grid size-[36px] shrink-0 cursor-pointer place-items-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-ink">{children}</button>
   )
 }
 
@@ -223,14 +436,16 @@ function AddBtn({ onClick, children }: { onClick: () => void; children: React.Re
   )
 }
 
-/** 一张技能卡：图标、名字（随强化变）、强化开关、定制、删掉 */
-function CardRow({ card, onUp, onCustom, onRemove }: { card: DeckCard; onUp: () => void; onCustom?: () => void; onRemove: () => void }) {
+/** 一张技能卡：图标、名字（随强化变）、强化开关、定制、移到另一份回忆、删掉 */
+function CardRow({ card, altName, moveLabel, onUp, onCustom, onMove, onRemove }: {
+  card: DeckCard; altName?: string; moveLabel: string; onUp: () => void; onCustom?: () => void; onMove: () => void; onRemove: () => void
+}) {
   const cat = useCatalog()
   const c = cat?.cards[card.id]
   const canUp = !!c?.up['1']
   const cz = card.cz.reduce((s, [, n]) => s + n, 0)
   return (
-    <div className="flex min-h-[52px] items-center gap-2 rounded-lg border border-line py-1 pr-1 pl-1.5">
+    <div className="flex min-h-[52px] items-center gap-1.5 rounded-lg border border-line py-1 pr-1 pl-1.5" title={altName}>
       {c?.asset ? <img src={spriteUrl(c.asset)} alt="" width={36} height={36} className="size-9 shrink-0 rounded-md bg-surface-3" /> : <span className="size-9 shrink-0 rounded-md bg-surface-3" />}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] font-semibold text-ink">{cardName(cat, card.id, card.up)}</span>
@@ -238,39 +453,51 @@ function CardRow({ card, onUp, onCustom, onRemove }: { card: DeckCard; onUp: () 
       </span>
       {canUp && (
         <button type="button" aria-pressed={card.up > 0} onClick={onUp} title="强化"
-          className={cx('grid h-[36px] min-w-[36px] cursor-pointer place-items-center rounded-md border px-1.5 text-[13px] font-bold',
+          className={cx('grid h-[36px] min-w-[36px] shrink-0 cursor-pointer place-items-center rounded-md border px-1.5 text-[13px] font-bold',
             card.up ? 'border-brand bg-brand-tint text-brand-ink' : 'border-line text-ink-3 hover:border-line-strong')}>+</button>
       )}
-      {onCustom && <button type="button" onClick={onCustom} className="h-[36px] cursor-pointer rounded-md border border-line px-2 text-[12px] text-ink-2 hover:border-line-strong">定制</button>}
+      {onCustom && <button type="button" onClick={onCustom} className="h-[36px] shrink-0 cursor-pointer rounded-md border border-line px-2 text-[12px] text-ink-2 hover:border-line-strong">定制</button>}
+      <IconBtn label={moveLabel} onClick={onMove}><ArrowLeftRight size={14} /></IconBtn>
       <IconBtn label="删掉" onClick={onRemove}><X size={14} /></IconBtn>
     </div>
   )
 }
 
-/** 从主副回忆算最终参数：floor(主 + 副 ÷ 5)，算好填进上面 */
-function Combiner({ onApply }: { onApply: (params: [number, number, number], stamina: number) => void }) {
-  const [main, setMain] = useState([0, 0, 0, 0])
-  const [sub, setSub] = useState([0, 0, 0, 0])
-  const out = main.map((m, i) => combine(m, sub[i]))
-  const row = (xs: number[], setXs: (v: number[]) => void, label: string) => (
-    <div className="grid grid-cols-[4.5em_repeat(4,1fr)] items-end gap-2">
-      <span className="pb-3 text-[12.5px] text-ink-2">{label}</span>
-      {['Vo', 'Da', 'Vi', '体力'].map((k, i) => (
-        <NumInput key={k} label={k} value={xs[i]} onChange={(v) => setXs(xs.map((x, j) => (j === i ? v : x)))} />
-      ))}
-    </div>
-  )
+/** 导入：贴编成码（GC1 开头）或分享链接（带 ?c=） */
+function ImportDialog({ open, onClose, onLoad }: { open: boolean; onClose: () => void; onLoad: (l: ContestLoadout) => void }) {
+  const [text, setText] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const go = async () => {
+    const t = text.trim()
+    const m = t.match(/[?&]c=([^&#\s]+)/)
+    try {
+      let code = t
+      if (m) {
+        try { code = decodeURIComponent(m[1]) } catch { throw new Error('码读不出来，可能没复制全') }
+      }
+      const l = await parseGC1(code)
+      onLoad(l)
+      toast.success('编成已带入', { description: l.name || undefined })
+      setText(''); setErr(null)
+    } catch (e) {
+      setErr((e as Error).message)
+    }
+  }
   return (
-    <details className="mt-2 rounded-xl border border-line px-3 py-2">
-      <summary className="flex min-h-[36px] cursor-pointer items-center gap-1.5 text-[13px] text-ink-2"><Calculator size={14} />从主副回忆的数值算</summary>
-      <div className="mt-2 space-y-2">
-        {row(main, setMain, '主回忆')}
-        {row(sub, setSub, '副回忆')}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <span className="num text-[13px] text-ink-2">最终：Vo {out[0]} · Da {out[1]} · Vi {out[2]} · 体力 {out[3]}</span>
-          <Button variant="outline" className="h-[40px]" onClick={() => onApply([out[0], out[1], out[2]], out[3])}>填进上面</Button>
+    <Dialog open={open} onOpenChange={(o) => { if (!o) { onClose(); setErr(null) } }}>
+      <DialogContent className="flex flex-col gap-3 p-4 sm:max-w-lg">
+        <div>
+          <DialogTitle className="text-[16px] font-bold">导入编成码</DialogTitle>
+          <DialogDescription className="mt-0.5">贴别人发来的编成码（GC1 开头）或分享链接，会替换现在的编成</DialogDescription>
         </div>
-      </div>
-    </details>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} aria-label="编成码或分享链接" placeholder="GC1… 或 https://gakumas.wiki/contest?c=GC1…"
+          className="w-full resize-y rounded-xl border border-line bg-surface px-3 py-2 font-mono text-[12.5px] text-ink outline-none focus:border-brand" />
+        {err && <p className="text-[12.5px] text-red-600">{err}</p>}
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" className="h-[44px]" onClick={onClose}>取消</Button>
+          <Button className="h-[44px]" disabled={!text.trim()} onClick={() => void go()}>导入</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

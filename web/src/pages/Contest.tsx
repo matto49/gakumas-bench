@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { useCatalog } from '../lib/catalog'
-import { cancelSim, emptyLoadout, missing, parseGC1, pushHistory, sanitizeLoadout, seasonLabel, submitSim, useContestSeasons, useSim, type ContestLoadout, type ContestSeasons, type SimState } from '../lib/contest'
+import { cancelSim, defaultLoadout, issues, jobOf, parseGC1, pushHistory, sanitizeLoadout, seasonLabel, submitSim, useContestSeasons, useSim, type ContestLoadout, type ContestSeasons, type SimState } from '../lib/contest'
 import { int } from '../lib/format'
 import { Button } from '@/components/ui/button'
 import { ContestTabs, PlanText, StageBar, StageItems } from '../components/contest/Common'
-import { Editor } from '../components/contest/Editor'
+import { clampRuns, Editor } from '../components/contest/Editor'
 import { HelperTabs } from '../components/HelperTabs'
 import { Result } from '../components/contest/Result'
 import { Compare } from '../components/contest/Compare'
@@ -31,6 +31,19 @@ function SeasonsGate({ seasons, children }: { seasons: ReturnType<typeof useCont
 
 const DRAFT = 'gkb-contest-draft'
 const RUN = 'gkb-contest-run'
+const RUNS = 'gkb-contest-runs'
+
+function readRuns() {
+  try {
+    const v = Number(localStorage.getItem(RUNS))
+    return v ? clampRuns(v) : 1000
+  } catch {
+    return 1000
+  }
+}
+
+/** 两份编成跑出来是不是同一个任务（编成名、主副两行的写法不算） */
+const sameJob = (a: ContestLoadout, b: ContestLoadout) => JSON.stringify(jobOf(a, 0)) === JSON.stringify(jobOf(b, 0))
 
 /** 当前这次模拟（任务 id 和当时的编成），坏数据当没有 */
 function readRun(): { id: string; ran: { lo: ContestLoadout; runs: number }; recorded: boolean } | null {
@@ -46,7 +59,10 @@ function readRun(): { id: string; ran: { lo: ContestLoadout; runs: number }; rec
 
 function readDraft(): ContestLoadout | null {
   try {
-    return sanitizeLoadout(JSON.parse(localStorage.getItem(DRAFT) ?? 'null'))
+    const d = sanitizeLoadout(JSON.parse(localStorage.getItem(DRAFT) ?? 'null'))
+    // 旧页面打开过就会存一份全 0 的空草稿：没动过的当作没有，用舞台的示例值
+    if (d && !d.idol && !d.items.length && !d.main.length && !d.sub.length && !d.stamina && d.params.every((x) => !x)) return null
+    return d
   } catch {
     return null
   }
@@ -68,8 +84,12 @@ export function ContestPage() {
 function Simulator({ seasons }: { seasons: ContestSeasons }) {
   const cat = useCatalog()
   const [params, setParams] = useSearchParams()
-  const [lo, setLo] = useState<ContestLoadout>(() => readDraft() ?? emptyLoadout(seasons.seasons[0]?.id ?? ''))
-  const [runs, setRuns] = useState(1000)
+  const [lo, setLo] = useState<ContestLoadout>(() => readDraft() ?? defaultLoadout(seasons.seasons[0]?.id ?? '', 0, seasons.seasons[0]?.stages[0]))
+  const [runs, setRunsState] = useState(readRuns)
+  const setRuns = (n: number) => {
+    setRunsState(n)
+    try { localStorage.setItem(RUNS, String(n)) } catch { /* 存不了就只在这一页 */ }
+  }
 
   // 赛季不在列表里（换了数据包）时退回最新赛季
   useEffect(() => {
@@ -99,7 +119,7 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
 
   const season = seasons.seasons.find((s) => s.id === lo.season)
   const stage = season?.stages[lo.stage]
-  const blocked = missing(lo, stage, cat?.idols[lo.idol]?.plan)
+  const problems = issues(lo, stage, cat?.idols[lo.idol]?.plan)
   // 当前这次模拟存在 sessionStorage：跑的时候刷新页面也能接上
   const [simId, setSimId] = useState<string | null>(() => readRun()?.id ?? null)
   const [ranWith, setRanWith] = useState<{ lo: ContestLoadout; runs: number } | null>(() => readRun()?.ran ?? null)
@@ -108,33 +128,46 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
   const st = sim.data
   const busy = !!simId && (!st || st.state === 'queued' || st.state === 'running')
   const recorded = useRef<string | null>(readRun()?.recorded ? readRun()!.id : null)
+  const resultRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (st?.state === 'done' && ranWith && recorded.current !== st.id) {
       recorded.current = st.id
       void pushHistory(ranWith.lo, ranWith.runs, st.result.stats)
       try { sessionStorage.setItem(RUN, JSON.stringify({ id: st.id, ran: ranWith, recorded: true })) } catch { /* 存不了就算了 */ }
+      // 窄屏上结果在编成下面：跑完滚过去
+      if (window.innerWidth < 1024) resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
   }, [st, ranWith])
+  const stale = st?.state === 'done' && !!ranWith && !sameJob(ranWith.lo, lo)
 
-  const run = async () => {
+  const run = async (n: number = runs) => {
     setSubmitErr(null)
     try {
-      const r = await submitSim(lo, runs)
-      setRanWith({ lo, runs })
+      const r = await submitSim(lo, n)
+      setRanWith({ lo, runs: n })
       setSimId(r.id)
-      try { sessionStorage.setItem(RUN, JSON.stringify({ id: r.id, ran: { lo, runs } })) } catch { /* 存不了就算了 */ }
+      try { sessionStorage.setItem(RUN, JSON.stringify({ id: r.id, ran: { lo, runs: n } })) } catch { /* 存不了就算了 */ }
     } catch (e) {
       setSubmitErr((e as Error).message)
     }
   }
 
+  // 宽屏左边编成、右边结果；窄屏上下排
   return (
-    <div>
-      <Editor seasons={seasons} value={lo} onChange={setLo} runs={runs} setRuns={setRuns} onRun={run} blocked={blocked} busy={busy} />
-      {submitErr && <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">{submitErr}</p>}
-      {sim.error && <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">取不到模拟进度：{(sim.error as Error).message}</p>}
-      {st && <RunStatus st={st} onCancel={() => simId && void cancelSim(simId).then(() => sim.refetch())} />}
-      {st?.state === 'done' && <Result r={st.result} runs={ranWith?.runs ?? st.result.stats.n} />}
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
+      <Editor seasons={seasons} value={lo} onChange={setLo} runs={runs} setRuns={setRuns} onRun={run} problems={problems} busy={busy} stale={stale} />
+      <div ref={resultRef} className="min-w-0 scroll-mt-20">
+        {submitErr && <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">{submitErr}</p>}
+        {sim.error && <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">取不到模拟进度：{(sim.error as Error).message}</p>}
+        {st && <RunStatus st={st} onCancel={() => simId && void cancelSim(simId).then(() => sim.refetch())} />}
+        {st?.state === 'done' && <Result r={st.result} runs={ranWith?.runs ?? st.result.stats.n} stale={stale} />}
+        {!st && !submitErr && (
+          <div className="rounded-2xl border border-dashed border-line-strong p-6 text-[13.5px] leading-relaxed text-ink-2 max-lg:hidden">
+            <p className="font-semibold text-ink">结果会出现在这里</p>
+            <p className="mt-1">左边选好舞台和偶像卡就能点「模拟」：三维和体力先用舞台的示例值，换成你回忆的数值结果才准。同样的局数用同一组种子，两份编成可以在「比较」里对着看。</p>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -143,12 +176,12 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
 function RunStatus({ st, onCancel }: { st: SimState; onCancel: () => void }) {
   if (st.state === 'done') return null
   if (st.state === 'failed' || st.state === 'canceled') {
-    return <p className="mt-4 rounded-xl border border-line bg-surface-2 px-4 py-3 text-[13.5px] text-ink-2">{st.state === 'canceled' ? '已取消' : st.error}</p>
+    return <p className="rounded-xl border border-line bg-surface-2 px-4 py-3 text-[13.5px] text-ink-2">{st.state === 'canceled' ? '已取消' : st.error}</p>
   }
   const p = st.state === 'running' ? st.progress : undefined
   const frac = p?.total ? Math.min(1, (p.done ?? 0) / p.total) : 0
   return (
-    <div className="mt-4 rounded-2xl border border-line bg-surface p-4" aria-live="polite">
+    <div className="rounded-2xl border border-line bg-surface p-4" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-[14px] font-semibold text-ink">
           {st.state === 'queued' ? (st.position > 0 ? `排队中，前面还有 ${st.position - 1} 个` : '马上开始') : p?.total ? `模拟中 ${p.done ?? 0} / ${p.total}` : '准备中（读数据、编牌组）'}
