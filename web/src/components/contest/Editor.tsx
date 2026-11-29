@@ -23,6 +23,11 @@ type Pick = null | 'idol' | 'item' | 'main' | 'sub'
 export const RUN_PRESETS = [100, 500, 1000, 2000]
 export const RUN_LIMITS: [number, number] = [10, 2000]
 export const clampRuns = (n: number) => Math.max(RUN_LIMITS[0], Math.min(RUN_LIMITS[1], Math.round(Number.isFinite(n) ? n : 1000)))
+/** 手填的局数：空着或不是数字就保留原来的局数（Number('') 是 0，原来会被夹成 10 局还记进本机设置） */
+const runsFrom = (text: string, prev: number) => {
+  const n = Number(text)
+  return text.trim() === '' || !Number.isFinite(n) ? prev : clampRuns(n)
+}
 
 const RARITY_ORDER = ['L', 'SSR', 'SR', 'R', 'N']
 const rarityRank = (r?: string) => { const i = RARITY_ORDER.indexOf(r ?? ''); return i < 0 ? RARITY_ORDER.length : i }
@@ -93,11 +98,22 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
     const wasUp = !!prev?.item_up && l.items.includes(prev.item_up)
     let items = l.items.filter((x) => !prevSig.includes(x))
     const own = wasUp && next?.item_up ? next.item_up : next?.item
-    if (own) items = [own, ...items.filter((x) => x !== next?.item && x !== next?.item_up)].slice(0, 4)
+    const dropped: string[] = []
+    if (own) {
+      const all = [own, ...items.filter((x) => x !== next?.item && x !== next?.item_up)]
+      if (all.length > 4) dropped.push('P 道具最后一个')
+      items = all.slice(0, 4)
+    }
     const drop = (xs: DeckCard[]) => xs.filter((c) => c.id !== prev?.card)
     let main = drop(l.main)
-    const sub = drop(l.sub)
-    if (next?.card && !main.some((c) => c.id === next.card) && !sub.some((c) => c.id === next.card)) main = [{ id: next.card, up: 0, cz: [] }, ...main].slice(0, 6)
+    let sub = drop(l.sub)
+    if (next?.card && !main.some((c) => c.id === next.card) && !sub.some((c) => c.id === next.card)) {
+      const sig = { id: next.card, up: 0, cz: [] }
+      if (main.length < 6) main = [sig, ...main]
+      else if (sub.length < 6) sub = [sig, ...sub] // 主回忆满了：固有技能卡放副回忆，不挤掉已选的卡
+      else { main = [sig, ...main].slice(0, 6); dropped.push('主回忆最后一张技能卡') }
+    }
+    if (dropped.length) toast.message('放不下，换掉了一些', { description: `为了放进固有 P 道具 / 技能卡，去掉了${dropped.join('、')}` })
     let out: ContestLoadout = { ...l, idol: id, items, main, sub }
     if (season && !planFits(season.stages[l.stage], next?.plan)) {
       const f = firstFittingStage(season, next?.plan)
@@ -323,7 +339,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
           <label className="flex items-center gap-1.5 text-[13px] text-ink-2">
             <Input type="number" inputMode="numeric" min={RUN_LIMITS[0]} max={RUN_LIMITS[1]} step={10} aria-label={`模拟局数（手填 ${RUN_LIMITS[0]}–${RUN_LIMITS[1]}）`}
               value={runsText ?? String(runs)} onChange={(e) => setRunsText(e.target.value)}
-              onBlur={() => { if (runsText !== null) { setRuns(clampRuns(Number(runsText))); setRunsText(null) } }}
+              onBlur={() => { if (runsText !== null) { setRuns(runsFrom(runsText, runs)); setRunsText(null) } }}
               className="num h-[40px] w-[6.5em]" />
             局
           </label>
@@ -333,7 +349,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
           <Input value={l.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} placeholder="编成名（保存时用，可不填）" className="h-[44px]" />
         </label>
         <Button className="h-[48px] w-full text-[15px]" disabled={problems.length > 0 || busy}
-          onClick={() => { const n = runsText !== null ? clampRuns(Number(runsText)) : runs; setRuns(n); setRunsText(null); onRun(n) }}>
+          onClick={() => { const n = runsText !== null ? runsFrom(runsText, runs) : runs; setRuns(n); setRunsText(null); onRun(n) }}>
           {busy ? '模拟中…' : stale ? '重新模拟' : '模拟'}
         </Button>
         {problems.length > 0 && (
@@ -455,7 +471,11 @@ function ImportDialog({ open, onClose, onLoad }: { open: boolean; onClose: () =>
     const t = text.trim()
     const m = t.match(/[?&]c=([^&#\s]+)/)
     try {
-      const l = await parseGC1(m ? decodeURIComponent(m[1]) : t)
+      let code = t
+      if (m) {
+        try { code = decodeURIComponent(m[1]) } catch { throw new Error('码读不出来，可能没复制全') }
+      }
+      const l = await parseGC1(code)
       onLoad(l)
       toast.success('编成已带入', { description: l.name || undefined })
       setText(''); setErr(null)
