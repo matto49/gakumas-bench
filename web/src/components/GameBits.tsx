@@ -98,6 +98,7 @@ export function StatusChip({ kind, value, turns }: { kind: string; value: number
 
 /** 动作的文字描述 */
 export function actionText(action: (string | number)[], hand: (string | Card)[] | undefined, drinks: string[] | undefined, cat: ReturnType<typeof useCatalog>) {
+  if (!Array.isArray(action)) return String(action) // 算法自己写的说明里可能不是数组，别让整页崩
   const [kind, idx] = action
   if (kind === 'play') {
     const c = hand?.[Number(idx)]

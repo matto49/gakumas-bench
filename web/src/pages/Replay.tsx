@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { Component, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, GitCompareArrows } from 'lucide-react'
 import { runDisplay, type RunDisplayCatalog } from '../lib/runDisplay'
@@ -19,9 +19,29 @@ const DELTA_LABEL: Record<string, string> = {
 
 function parseAction(s: string): (string | number)[] | null {
   try {
-    return JSON.parse(s.replace(/\(/g, '[').replace(/\)/g, ']').replace(/'/g, '"').replace(/,\s*\]/g, ']'))
+    const v = JSON.parse(s.replace(/\(/g, '[').replace(/\)/g, ']').replace(/'/g, '"').replace(/,\s*\]/g, ']'))
+    return Array.isArray(v) ? v : null // 键不是动作（比如数组下标 "0"）时不当动作用
   } catch {
     return null
+  }
+}
+
+/** 数字编号的动作（有的算法在 algo_meta.expected 里写 [{action: 0, …}]）：≥0 是手牌下标，负数含义没核对过，原样写 */
+function numericAction(n: unknown): (string | number)[] | null {
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? ['play', n] : null
+}
+
+/** 「算法的说明」是各算法自己写的，格式不保证；读不懂时只这一块显示提示，不让整页崩（11-29 huochai67 的 seedlock 就写了数组） */
+class MetaBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(e: unknown) {
+    console.warn('算法的说明渲染失败', e)
+  }
+  render() {
+    return this.state.failed ? <p className="mt-3 rounded-lg bg-surface-2 px-3 py-2.5 text-[12px] text-ink-3">这一步的算法说明格式没认出来，略过。</p> : this.props.children
   }
 }
 
@@ -213,7 +233,7 @@ function StepState({ step }: { step: Step }) {
             ))}
           </div>
         )}
-        <AlgoMeta meta={step.algo_meta} step={step} />
+        <MetaBoundary key={step.i}><AlgoMeta meta={step.algo_meta} step={step} /></MetaBoundary>
       </Section>
 
       {o && o.ench.length > 0 && (
@@ -266,12 +286,21 @@ function AlgoMeta({ meta, step }: { meta: Step['algo_meta']; step: Step }) {
   if (!meta || Object.keys(meta).length === 0) return null
   const hand = step.obs?.hand ?? step.result.hand_before
   const drinks = step.obs?.drinks
-  const label = (a: (string | number)[] | null) => (a ? actionText(a, hand, drinks, cat) : '?')
-  const rows: { a: (string | number)[] | null; main: string; sub?: string; w: number }[] = []
+  const label = (a: (string | number)[] | null, raw?: string) => (a ? actionText(a, hand, drinks, cat) : raw ?? '?')
+  const rows: { a: (string | number)[] | null; raw?: string; main: string; sub?: string; w: number }[] = []
   if (meta.votes && typeof meta.votes === 'object') {
     const v = meta.votes as Record<string, [number, number]>
     const total = Object.values(v).reduce((s, x) => s + x[0], 0) || 1
     for (const [k, [n, sc]] of Object.entries(v)) rows.push({ a: parseAction(k), main: `${n} 票`, sub: `均 ${int(sc)}`, w: n / total })
+  } else if (Array.isArray(meta.expected)) {
+    // [{action: 编号, confirmMean, confirmN, geo, n, …}]：有确认局取确认均分，没有取 geo
+    const items = (meta.expected as Record<string, unknown>[]).filter((x) => x && typeof x === 'object')
+    const score = (x: Record<string, unknown>) => Number((Number(x.confirmN) > 0 ? x.confirmMean : x.geo) ?? 0)
+    const max = Math.max(0, ...items.map(score))
+    for (const x of items) {
+      const a = numericAction(x.action)
+      rows.push({ a, raw: a ? undefined : `动作 ${String(x.action)}`, main: int(score(x)), sub: Number(x.confirmN) > 0 ? `确认 ${x.confirmN} 次` : `${x.n ?? 0} 次`, w: max ? score(x) / max : 0 })
+    }
   } else if (meta.expected && typeof meta.expected === 'object') {
     const v = meta.expected as Record<string, number>
     const max = Math.max(...Object.values(v))
@@ -289,7 +318,7 @@ function AlgoMeta({ meta, step }: { meta: Step['algo_meta']; step: Step }) {
           <tbody>
             {rows.map((r, i) => (
               <tr key={i} className={cx(sameAction(step.action, r.a) && 'font-semibold')}>
-                <td className="py-0.5 pr-3 text-ink">{label(r.a)}{sameAction(step.action, r.a) && <span className="ml-1 text-brand-ink">← 选了</span>}</td>
+                <td className="py-0.5 pr-3 text-ink">{label(r.a, r.raw)}{sameAction(step.action, r.a) && <span className="ml-1 text-brand-ink">← 选了</span>}</td>
                 <td className="w-24 py-0.5 pr-3"><span className="block h-1.5 rounded-full bg-brand" style={{ width: `${Math.max(2, r.w * 100)}%` }} aria-hidden /></td>
                 <td className="num py-0.5 text-right text-ink">{r.main}</td>
                 {r.sub && <td className="num py-0.5 pl-3 text-right text-ink-3">{r.sub}</td>}
