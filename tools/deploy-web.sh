@@ -71,7 +71,7 @@ URL=https://gakumas.wiki
 LIVE=$(curl -fsS "$URL/" | grep -o 'assets/index-[^"]*\.js' | head -1)
 CODE=$(curl -s -o /dev/null -w "%{http_code}" "$URL/$LIVE")
 if [ "$LIVE" = "$INDEX_JS" ] && [ "$CODE" = 200 ]; then
-  echo "== 已上线 $SHA（$LIVE 200）"
+  echo "== 已上线 ${SHA}（$LIVE 200）"
 else
-  echo "== 检查失败：线上 index 是 $LIVE（期望 $INDEX_JS），状态 $CODE"; exit 1
+  echo "== 检查失败：线上 index 是 ${LIVE}（期望 ${INDEX_JS}），状态 $CODE"; exit 1
 fi
