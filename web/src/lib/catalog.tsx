@@ -56,6 +56,14 @@ export function useLang() {
   return useContext(LangCtx)
 }
 
+/** 另一种语言的目录（中文时是日文原文，日文时是中文），enabled 时才去取；和 CatalogProvider 共用缓存，切语言时不用重下 */
+export function useAltCatalog(enabled: boolean): Catalog | null {
+  const { lang } = useContext(LangCtx)
+  const path = lang === 'zh' ? 'api/catalog' : 'api/catalog?lang=zh'
+  const q = useQuery({ queryKey: apiKey(path), queryFn: () => api<Catalog>(path), staleTime: 10 * 60_000, enabled })
+  return q.data ?? null
+}
+
 /** 计划、卡的类型、偶像流派的叫法，跟着「日 / 中」开关 */
 export function useTerms() {
   const { lang } = useContext(LangCtx)

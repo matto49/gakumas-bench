@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowDownUp } from 'lucide-react'
+import { ArrowDownUp, Download } from 'lucide-react'
 import { cardName, spriteUrl, useCatalog } from '../../lib/catalog'
 import { compact, int } from '../../lib/format'
 import { splitCardId, type SimResult } from '../../lib/contest'
@@ -17,11 +17,13 @@ function ticksCover(max: number, n: number) {
   return t
 }
 
-export function Result({ r, runs }: { r: SimResult; runs: number }) {
+export function Result({ r, runs, stale }: { r: SimResult; runs: number; stale?: boolean }) {
   return (
-    <section className="mt-6 space-y-6">
+    <section className="space-y-6">
+      {stale && <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900">这份结果是改编成之前算的；点「重新模拟」看现在的编成</p>}
       <Stats r={r} runs={runs} />
-      <div className="grid gap-6 lg:grid-cols-2">
+      <LeftOut r={r} />
+      <div className="grid gap-6">
         <div className="min-w-0">
           <SectionTitle>分数分布</SectionTitle>
           <Histogram scores={r.scores} median={r.stats.median} />
@@ -51,10 +53,47 @@ function Stats({ r, runs }: { r: SimResult; runs: number }) {
           </div>
         ))}
       </dl>
-      <p className="mt-3 text-[12px] text-ink-3">
-        {int(s.n)} 局{runs !== s.n ? `（要了 ${runs} 局）` : ''}{r.errors ? `，${r.errors} 局没打完` : ''} · 加载 {r.timing.load}s，对局 {r.timing.games}s
-        {' · '}实际上场参数 Vo {int(r.player.params[0])} / Da {int(r.player.params[1])} / Vi {int(r.player.params[2])}，体力 {r.player.max_stamina}
-      </p>
+      <div className="mt-3 flex flex-wrap items-end justify-between gap-2">
+        <p className="text-[12px] text-ink-3">
+          {int(s.n)} 局{runs !== s.n ? `（要了 ${runs} 局）` : ''}{r.errors ? `，${r.errors} 局没打完` : ''} · 加载 {r.timing.load}s，对局 {r.timing.games}s
+          {' · '}实际上场参数 Vo {int(r.player.params[0])} / Da {int(r.player.params[1])} / Vi {int(r.player.params[2])}，体力 {r.player.max_stamina}
+          {r.player.permils?.length === 3 && <>{' · '}得分倍率 Vo {pct(r.player.permils[0])} / Da {pct(r.player.permils[1])} / Vi {pct(r.player.permils[2])}</>}
+        </p>
+        <button type="button" onClick={() => downloadScores(r)} className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] text-ink-2 hover:border-line-strong hover:text-ink">
+          <Download size={14} aria-hidden />下载分数 CSV
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** 千分比 → 百分比（1234‰ → 123.4%） */
+const pct = (permil: number) => `${(permil / 10).toFixed(1)}%`
+
+/** 每局分数一行（按种子顺序），第一行是表头 */
+function downloadScores(r: SimResult) {
+  const blob = new Blob(['score\n' + r.scores.join('\n') + '\n'], { type: 'text/csv' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `contest-scores-${r.stats.n}.csv`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** 没进卡组的卡和原因（新版模拟包才报：替换前后的卡同时放了、不可重复的卡放了两张） */
+function LeftOut({ r }: { r: SimResult }) {
+  const cat = useCatalog()
+  const xs = r.player.left_out ?? []
+  if (!xs.length) return null
+  return (
+    <div className="rounded-xl border border-line bg-surface-2 px-4 py-3 text-[13px] text-ink-2">
+      <p className="font-semibold text-ink">这些卡没进卡组</p>
+      <ul className="mt-1 space-y-0.5">
+        {xs.map((x, i) => (
+          <li key={i}>{cardName(cat, x.id, x.upgrade_count)}：{x.why === 'duplicate' ? '不可重复的卡，主回忆里已经有一张' : '它的替换卡也在编成里，按游戏规则只留替换后的'}</li>
+        ))}
+      </ul>
     </div>
   )
 }

@@ -47,7 +47,10 @@ export type ContestLoadout = {
   items: string[]
   main: DeckCard[]
   sub: DeckCard[]
+  /** 主、副回忆各自的 Vo / Da / Vi / 体力（页面按这两行合成 params、stamina）；旧的编成码没有，读进来时当作主回忆 = 最终值 */
+  src?: { main: Quad; sub: Quad }
 }
+export type Quad = [number, number, number, number]
 
 export const emptyLoadout = (season = '', stage = 0): ContestLoadout => ({
   name: '', season, stage, idol: '', params: [0, 0, 0], stamina: 0, support: 0, items: [], main: [], sub: [],
@@ -55,6 +58,41 @@ export const emptyLoadout = (season = '', stage = 0): ContestLoadout => ({
 
 /** 主副回忆的数值合成最终参数：floor(主 + 副 ÷ 5)（模拟包 formation.py 的规则） */
 export const combine = (main: number, sub: number) => Math.floor(main + sub / 5)
+
+/** 示例数值：三维合计 6000 按舞台审查基准的比例分（取整到 10），体力 50。只为了打开页面就能模拟，页面会提示换成自己的 */
+export const DEFAULT_STAMINA = 50
+export function defaultParams(stage: ContestStage | undefined): [number, number, number] {
+  const w = stage ? [stage.vocal, stage.dance, stage.visual] : [0, 0, 0]
+  const sum = w[0] + w[1] + w[2]
+  if (!(sum > 0)) return [2000, 2000, 2000]
+  const p = w.map((x) => Math.round((x / sum) * 600) * 10)
+  return [p[0], p[1], p[2]]
+}
+export function defaultLoadout(season: string, stage: number, st: ContestStage | undefined): ContestLoadout {
+  const p = defaultParams(st)
+  return { ...emptyLoadout(season, stage), params: p, stamina: DEFAULT_STAMINA, src: { main: [p[0], p[1], p[2], DEFAULT_STAMINA], sub: [0, 0, 0, 0] } }
+}
+/** 编成的数值是不是还是这个舞台的示例值（主回忆 = 示例、没有副回忆） */
+export function isDefaultParams(l: ContestLoadout, st: ContestStage | undefined) {
+  const p = defaultParams(st)
+  const s = srcOf(l)
+  return s.main.every((x, i) => x === [p[0], p[1], p[2], DEFAULT_STAMINA][i]) && s.sub.every((x) => x === 0)
+}
+
+/** 编成的主、副两行；没有 src 的旧编成当作主回忆 = 最终值、副回忆 0 */
+export const srcOf = (l: ContestLoadout): { main: Quad; sub: Quad } =>
+  l.src ?? { main: [l.params[0], l.params[1], l.params[2], l.stamina], sub: [0, 0, 0, 0] }
+/** 改了主、副两行后合成最终参数和体力 */
+export function withSrc(l: ContestLoadout, src: { main: Quad; sub: Quad }): ContestLoadout {
+  const f = src.main.map((m, i) => combine(m, src.sub[i]))
+  return { ...l, src, params: [f[0], f[1], f[2]], stamina: f[3] }
+}
+
+/** 这个赛季里第一个能上这个计划的舞台（没有就 null） */
+export function firstFittingStage(season: ContestSeason | undefined, idolPlan: string | undefined) {
+  const i = season?.stages.findIndex((st) => planFits(st, idolPlan)) ?? -1
+  return i >= 0 ? i : null
+}
 
 const cardJob = (c: DeckCard) => ({
   id: c.id,
@@ -74,16 +112,23 @@ export function jobOf(l: ContestLoadout, runs: number) {
   }
 }
 
-/** 模拟能不能点：缺什么就回一句话，齐了回 null */
+export type IssueField = 'stage' | 'idol' | 'params' | 'stamina' | 'support' | 'cards'
+/** 编成里不能模拟的地方，按页面从上到下的顺序；每条标在对应的输入上 */
+export function issues(l: ContestLoadout, stage: ContestStage | undefined, idolPlan: string | undefined): { field: IssueField; text: string }[] {
+  const out: { field: IssueField; text: string }[] = []
+  if (!l.season || !stage) out.push({ field: 'stage', text: '先选赛季和舞台' })
+  if (!l.idol) out.push({ field: 'idol', text: '先选偶像卡' })
+  else if (stage && !planFits(stage, idolPlan)) out.push({ field: 'idol', text: '这张偶像卡的计划上不了这个舞台' })
+  if (l.params.some((x) => !(x >= 0 && x <= 6000))) out.push({ field: 'params', text: '最终参数要在 0–6000 之间' })
+  if (!(l.stamina >= 1 && l.stamina <= 200)) out.push({ field: 'stamina', text: '最终体力要在 1–200 之间' })
+  if (!(l.support >= 0 && l.support <= 20)) out.push({ field: 'support', text: '支援加成要在 0–20% 之间' })
+  if (l.main.length + l.sub.length === 0) out.push({ field: 'cards', text: '至少放一张技能卡' })
+  return out
+}
+
+/** 模拟能不能点：缺什么就回一句话（第一处），齐了回 null */
 export function missing(l: ContestLoadout, stage: ContestStage | undefined, idolPlan: string | undefined): string | null {
-  if (!l.season || !stage) return '先选赛季和舞台'
-  if (!l.idol) return '先选偶像卡'
-  if (!planFits(stage, idolPlan)) return '这张偶像卡的计划上不了这个舞台'
-  if (l.params.some((x) => !(x >= 0 && x <= 6000))) return '参数要在 0–6000 之间'
-  if (!(l.stamina >= 1 && l.stamina <= 200)) return '体力要在 1–200 之间'
-  if (!(l.support >= 0 && l.support <= 20)) return '支援加成要在 0–20% 之间'
-  if (l.main.length + l.sub.length === 0) return '至少放一张技能卡'
-  return null
+  return issues(l, stage, idolPlan)[0]?.text ?? null
 }
 
 // ---------------------------------------------------------------- 编成码 GC1
@@ -123,11 +168,20 @@ export function sanitizeLoadout(x: unknown): ContestLoadout | null {
   if (!x || typeof x !== 'object') return null
   const l = x as Record<string, unknown>
   const p = Array.isArray(l.params) ? l.params : []
-  return {
+  const out: ContestLoadout = {
     name: str(l.name).slice(0, 40), season: str(l.season), stage: Math.max(0, Math.min(2, Math.trunc(num(l.stage)))), idol: str(l.idol),
     params: [num(p[0]), num(p[1]), num(p[2])], stamina: num(l.stamina), support: num(l.support),
     items: strs(l.items, 4), main: cards(l.main), sub: cards(l.sub),
   }
+  const src = l.src as { main?: unknown; sub?: unknown } | undefined
+  const quad = (x: unknown): Quad | null => (Array.isArray(x) && x.length === 4 && x.every((v) => typeof v === 'number' && Number.isFinite(v)) ? [x[0], x[1], x[2], x[3]] : null)
+  const m = quad(src?.main), s = quad(src?.sub)
+  // 两行合成的结果和最终值对得上才用（防止被改过的码里两边不一致）
+  if (m && s) {
+    const f = m.map((v, i) => combine(v, s[i]))
+    if (f[0] === out.params[0] && f[1] === out.params[1] && f[2] === out.params[2] && f[3] === out.stamina) out.src = { main: m, sub: s }
+  }
+  return out
 }
 
 // ---------------------------------------------------------------- 模拟任务
@@ -142,7 +196,7 @@ export type SimResult = {
   by_param: { vocal: number; dance: number; visual: number }
   cards: { card: string; per_game: number; share: number }[]
   logs: { min: SimLog; median: SimLog; max: SimLog }
-  player: { params: number[]; permils: number[]; max_stamina: number }
+  player: { params: number[]; permils: number[]; max_stamina: number; left_out?: { id: string; upgrade_count: number; why: string }[] }
   criteria: number[]
   turns_limit: number
   timing: { load: number; games: number; workers: number }
