@@ -686,6 +686,9 @@ func (a *App) contestRecover() {
 
 var contestIDField = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
 
+// 定制编号是效果拼出来的，比卡牌编号长得多（目录里最长 334 字符），单独放宽
+var contestCustomizeID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,400}$`)
+
 func intIn(v any, lo, hi int, name string) (int, error) {
 	f, ok := v.(float64)
 	if !ok || f != float64(int(f)) || int(f) < lo || int(f) > hi {
@@ -727,7 +730,7 @@ func contestCards(v any, name string) ([]any, error) {
 		return nil, fmt.Errorf("%s 最多 6 张", name)
 	}
 	out := []any{}
-	for _, x := range xs {
+	for i, x := range xs {
 		m, ok := x.(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("%s 格式不对", name)
@@ -754,9 +757,9 @@ func contestCards(v any, name string) ([]any, error) {
 				if !ok {
 					return nil, fmt.Errorf("定制格式不对")
 				}
-				cid, err := idField(cm["id"], "定制")
-				if err != nil {
-					return nil, err
+				cid, ok := cm["id"].(string)
+				if !ok || !contestCustomizeID.MatchString(cid) {
+					return nil, fmt.Errorf("%s第 %d 张卡（%s）的定制编号不对", name, i+1, id)
 				}
 				n, err := intIn(cm["customize_count"], 1, 5, "定制次数")
 				if err != nil {

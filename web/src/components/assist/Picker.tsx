@@ -7,7 +7,17 @@ import { cx } from '../ui'
 /** 一个可选的东西：图标、名字、一行说明。group：弹窗上方按它分组筛选（有两组以上才出现）；alt：另一种语言的名字（也能搜） */
 export type PickItem = { id: string; name: string; sub?: string; img?: string; text?: string; group?: string; alt?: string }
 
-/** 选择弹窗：上面搜索（和分组筛选），下面图标网格；点一个就加（multi：弹窗不关，可以连续加） */
+/** 搜索时名字对得上的排前面：名字一样 → 名字开头 → 名字里有 → 只是效果或编号里有 */
+function rank(x: PickItem, t: string) {
+  const names = [x.name, x.alt ?? ''].map((n) => n.toLowerCase())
+  if (names.includes(t)) return 0
+  if (names.some((n) => n.startsWith(t))) return 1
+  if (names.some((n) => n.includes(t))) return 2
+  return 3
+}
+
+/** 选择弹窗：上面搜索（和分组筛选），下面图标网格；点一个就加（multi：弹窗不关，可以连续加）；
+ *  搜索框里按回车加排第一的那个，multi 时清空搜索框接着输下一个 */
 export function Picker({ open, title, items, onPick, onClose, multi, note }: {
   open: boolean; title: string; items: PickItem[]; onPick: (id: string) => void; onClose: () => void; multi?: boolean; note?: string
 }) {
@@ -19,20 +29,30 @@ export function Picker({ open, title, items, onPick, onClose, multi, note }: {
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
     let xs = group && groups.includes(group) ? items.filter((x) => x.group === group) : items
-    if (t) xs = xs.filter((x) => (x.name + ' ' + (x.alt ?? '') + ' ' + (x.sub ?? '') + ' ' + (x.text ?? '') + ' ' + x.id).toLowerCase().includes(t))
+    if (t) {
+      xs = xs.filter((x) => (x.name + ' ' + (x.alt ?? '') + ' ' + (x.sub ?? '') + ' ' + (x.text ?? '') + ' ' + x.id).toLowerCase().includes(t))
+      const r = new Map(xs.map((x) => [x.id, rank(x, t)]))
+      xs = [...xs].sort((a, b) => r.get(a.id)! - r.get(b.id)!)
+    }
     return xs.slice(0, 240)
   }, [items, q, group, groups])
   const reset = () => { setQ(''); setGroup(null); setAdded([]) }
+  const take = (id: string) => { onPick(id); setAdded((a) => [...a, id]); if (!multi) { onClose(); reset() } }
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) { onClose(); reset() } }}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-3 p-4 sm:max-w-3xl">
         <div>
           <DialogTitle className="text-[16px] font-bold">{title}</DialogTitle>
-          <DialogDescription className="mt-0.5">{note ?? (multi ? '点一个加一个，可以连续加；加完点右上角关掉' : '点一个选上')}</DialogDescription>
+          <DialogDescription className="mt-0.5">{note ?? (multi ? '点一个加一个，可以连续加；搜索框里按回车加排第一的；加完点右上角关掉' : '点一个选上；搜索框里按回车选排第一的')}</DialogDescription>
         </div>
         <div className="relative">
           <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3" aria-hidden />
-          <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={bilingual ? '搜名字（中文、日文都行）、效果或编号' : '搜名字、效果或编号'} aria-label="搜索" className="h-[44px] rounded-full pl-8" />
+          <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || !q.trim() || !shown[0]) return
+              e.preventDefault(); take(shown[0].id); setQ('')
+            }}
+            placeholder={bilingual ? '搜名字（中文、日文都行）、效果或编号' : '搜名字、效果或编号'} aria-label="搜索" className="h-[44px] rounded-full pl-8" />
         </div>
         {groups.length > 1 && (
           <div role="group" aria-label="分组" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:thin]">
@@ -50,7 +70,7 @@ export function Picker({ open, title, items, onPick, onClose, multi, note }: {
           <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-2">
             {shown.map((x) => (
               <button key={x.id} type="button" title={[x.name, x.alt, x.text].filter(Boolean).join('\n')}
-                onClick={() => { onPick(x.id); setAdded((a) => [...a, x.id]); if (!multi) { onClose(); reset() } }}
+                onClick={() => take(x.id)}
                 className={cx('flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface p-1.5 text-left transition-colors duration-150 hover:border-brand hover:bg-brand-tint',
                   added.includes(x.id) && 'border-brand')}>
                 {x.img ? <img src={x.img} alt="" width={36} height={36} loading="lazy" className="size-9 shrink-0 rounded-md bg-surface-3 object-cover" />

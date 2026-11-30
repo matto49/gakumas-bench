@@ -543,3 +543,26 @@ func TestContestSeasonsReloadWhenOnlyPackageChanges(t *testing.T) {
 		t.Fatalf("只换 PACKAGE 后应重读成 10000：%d", v.MaxRuns)
 	}
 }
+
+// 定制编号比卡牌编号长：目录里最长的 334 字符要收，401 字符不收，报错说是哪张卡
+func TestContestLongCustomizeID(t *testing.T) {
+	_, h, _ := fakeContest(t, okWorker)
+	long := "p_card_custom-040_070-g_effect-effect_add-e_effect-exam_add_grow_effect-p_card_search-hold-all-0_0-g_effect-lesson_add-5"
+	for len(long) < 334 {
+		long += "-g_effect-lesson_add-5"
+	}
+	long = long[:334]
+	m := validSim()
+	lo := m["loadout"].(map[string]any)
+	lo["main_cards"] = []any{map[string]any{"id": "p_card-00-act-2_009", "upgrade_count": 0,
+		"customizes": []any{map[string]any{"id": long, "customize_count": 1}}}}
+	if w := postSim(h, simBody(m), ""); w.Code != 200 {
+		t.Fatalf("334-char customize id refused: %d %s", w.Code, w.Body)
+	}
+	lo["main_cards"] = []any{map[string]any{"id": "p_card-00-act-2_009", "upgrade_count": 0,
+		"customizes": []any{map[string]any{"id": strings.Repeat("a", 401), "customize_count": 1}}}}
+	w := postSim(h, simBody(m), "9.9.9.9")
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "第 1 张卡（p_card-00-act-2_009）的定制编号不对") {
+		t.Fatalf("401-char customize id: %d %s", w.Code, w.Body)
+	}
+}
