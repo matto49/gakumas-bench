@@ -236,6 +236,7 @@ type CardLevel struct {
 	Text         string `json:"text"`
 	Stamina      *int   `json:"stamina,omitempty"`
 	ForceStamina *int   `json:"force_stamina,omitempty"`
+	Eval         *int   `json:"ev,omitempty"` // 主数据 ProduceCard.evaluation（这一档的评价值；竞技场页 ×3 当容量显示）
 }
 
 func optInt(r row, k string) *int {
@@ -425,7 +426,8 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 		if c.Asset == "" {
 			c.Asset = sprite(str(r, "assetId"))
 		}
-		c.Up[u] = CardLevel{Name: str(r, "name"), Text: describe(r), Stamina: optInt(r, "stamina"), ForceStamina: optInt(r, "forceStamina")}
+		c.Up[u] = CardLevel{Name: str(r, "name"), Text: describe(r), Stamina: optInt(r, "stamina"), ForceStamina: optInt(r, "forceStamina"),
+			Eval: optInt(r, "evaluation")}
 		if v, ok := r["unlockProducerLevel"].(float64); ok && u == 0 {
 			c.Unlock = int(v)
 		}

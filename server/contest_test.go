@@ -392,3 +392,154 @@ func TestContestCmdDropsEngineEnv(t *testing.T) {
 		t.Fatal("PATH dropped")
 	}
 }
+
+func TestContestMaxRunsFollowsPackage(t *testing.T) {
+	for pkg, want := range map[string]int{"3ad8f9b rev431 S56 2026-11-16": 2000, "1c90e7e rev474 S56": 10000, "x rev435 S56": 10000, "": 2000, "garbage": 2000} {
+		if got := contestMaxRuns(pkg); got != want {
+			t.Fatalf("%q: %d, want %d", pkg, got, want)
+		}
+	}
+	app := &App{}
+	if app.contestTimeoutFor(100) != 120*time.Second || app.contestTimeoutFor(2000) != 120*time.Second || app.contestTimeoutFor(10000) != 600*time.Second {
+		t.Fatal("timeout by runs")
+	}
+}
+
+// 关上的得分曲线：按参数排好，编号本身不发给页面；包新旧决定局数上限
+func TestContestSeasonsCarryCurvesAndMaxRuns(t *testing.T) {
+	root := fakeContestRoot(t)
+	js := strings.Replace(fakeContestJSON, `"vocal": 1, "dance": 2, "visual": 3}`, `"vocal": 1, "dance": 2, "visual": 3, "produceExamBattleScoreConfigId": "cfg-56-1"}`, 1)
+	_ = os.WriteFile(filepath.Join(root, "GKMSContest", "master", "contest.json"), []byte(js), 0o644)
+	tables := filepath.Join(root, "GakumasCLI", "ro", "master", "tables")
+	_ = os.MkdirAll(tables, 0o755)
+	rows := `{"decode_status":"decoded","decoded":{"id":"cfg-56-1","parameter":900,"vocalPermil":9450,"dancePermil":5400,"visualPermil":12150},"outer":{"Id":"cfg-56-1","Parameter":900}}
+{"decode_status":"decoded","decoded":{"id":"cfg-56-1","vocalPermil":1,"dancePermil":1,"visualPermil":1},"outer":{"Id":"cfg-56-1","Parameter":0}}
+{"decode_status":"failed","decoded":{"id":"cfg-56-1","parameter":500,"vocalPermil":7,"dancePermil":7,"visualPermil":7}}
+`
+	_ = os.WriteFile(filepath.Join(tables, "ProduceExamBattleScoreConfig.jsonl"), []byte(rows), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "PACKAGE"), []byte("1c90e7e rev474 S56\n"), 0o644)
+	app, h, _ := routesApp(t)
+	app.contest = ContestConf{Root: root, Python: "python3"}
+	w := serve(h, "GET", "/api/contest/seasons")
+	var got struct {
+		MaxRuns int `json:"max_runs"`
+		Seasons []struct {
+			Stages []map[string]any `json:"stages"`
+		} `json:"seasons"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.MaxRuns != 10000 {
+		t.Fatalf("max_runs %d", got.MaxRuns)
+	}
+	st := got.Seasons[0].Stages[0]
+	if fmt.Sprint(st["curve"]) != "[[0 1 1 1] [900 9450 5400 12150]]" {
+		t.Fatalf("curve %v", st["curve"])
+	}
+	if _, ok := st["produceExamBattleScoreConfigId"]; ok {
+		t.Fatal("score config id sent to the page")
+	}
+	if _, ok := got.Seasons[1].Stages[0]["curve"]; ok {
+		t.Fatal("stage without a config got a curve")
+	}
+	// 新包收 10000 局
+	_, h2, _ := fakeContest(t, okWorker) // 旧包（rev431）
+	app.contestCmd = func(ctx context.Context, dir string) *exec.Cmd {
+		c := exec.CommandContext(ctx, "sh", "-c", okWorker)
+		c.Dir = dir
+		return c
+	}
+	m := validSim()
+	m["runs"] = 10000
+	m["season_id"], m["stage"] = "pvp_rate_config-56", 0
+	if w := postSim(h, simBody(m), ""); w.Code != 200 {
+		t.Fatalf("10000 runs on rev474: %d %s", w.Code, w.Body)
+	}
+	if w := postSim(h2, simBody(validSim()), ""); w.Code != 200 {
+		t.Fatalf("old package normal run: %d %s", w.Code, w.Body)
+	}
+	m2 := validSim()
+	m2["runs"] = 2010
+	if w := postSim(h2, simBody(m2), ""); w.Code != 400 {
+		t.Fatalf("2010 runs on rev431 should be refused: %d %s", w.Code, w.Body)
+	}
+}
+
+// 预计时间：没有跑完过的任务时用缺省值，有了按最近任务的中位数；排队中的任务带 eta
+func TestContestEstimate(t *testing.T) {
+	timed := `printf '{"ok":true,"runs":100,"stats":{"n":100,"mean":1},"timing":{"load":2,"games":1,"workers":2}}' > result.json`
+	app, h, _ := fakeContest(t, timed)
+	var e struct {
+		Seconds, Wait float64
+		Ahead         int
+	}
+	_ = json.Unmarshal(serve(h, "GET", "/api/contest/estimate?runs=1000").Body.Bytes(), &e)
+	if e.Seconds != 6 || e.Ahead != 0 || e.Wait != 0 {
+		t.Fatalf("default estimate %+v", e)
+	}
+	w := postSim(h, simBody(validSim()), "")
+	var rep struct{ ID string }
+	_ = json.Unmarshal(w.Body.Bytes(), &rep)
+	if v := waitSim(t, h, rep.ID); v["state"] != "done" {
+		t.Fatalf("state %v", v)
+	}
+	_ = json.Unmarshal(serve(h, "GET", "/api/contest/estimate?runs=1000").Body.Bytes(), &e)
+	if e.Seconds != 12 { // 加载 2 秒 + 1000 局 × 0.01 秒
+		t.Fatalf("estimate after one job %+v", e)
+	}
+	// 一个跑着不结束的任务 + 一个排队的：排队的带位置和 eta
+	app.contestCmd = func(ctx context.Context, dir string) *exec.Cmd {
+		c := exec.CommandContext(ctx, "sh", "-c", "sleep 5")
+		c.Dir = dir
+		return c
+	}
+	a := postSim(h, simBody(validSim()), "")
+	b := postSim(h, simBody(validSim()), "")
+	var ra, rb struct{ ID string }
+	_ = json.Unmarshal(a.Body.Bytes(), &ra)
+	_ = json.Unmarshal(b.Body.Bytes(), &rb)
+	var q map[string]any
+	_ = json.Unmarshal(serve(h, "GET", "/api/contest/sims/"+rb.ID).Body.Bytes(), &q)
+	if q["state"] != "queued" || q["position"].(float64) != 2 || q["eta"].(float64) < 2 {
+		t.Fatalf("queued %v", q)
+	}
+	var r map[string]any
+	_ = json.Unmarshal(serve(h, "GET", "/api/contest/sims/"+ra.ID).Body.Bytes(), &r)
+	if r["state"] != "running" || r["eta"] == nil {
+		t.Fatalf("running %v", r)
+	}
+	_ = json.Unmarshal(serve(h, "GET", "/api/contest/estimate?runs=100").Body.Bytes(), &e)
+	if e.Ahead != 2 || e.Wait <= 0 {
+		t.Fatalf("estimate with queue %+v", e)
+	}
+	serve(h, "DELETE", "/api/contest/sims/"+rb.ID)
+	serve(h, "DELETE", "/api/contest/sims/"+ra.ID)
+}
+
+// #5 审查：同一赛季内升级包（contest.json 不变、只换 PACKAGE）也要重读，局数上限跟着包走，不用重启
+func TestContestSeasonsReloadWhenOnlyPackageChanges(t *testing.T) {
+	root := fakeContestRoot(t)
+	v, err := cachedContestSeasons(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.MaxRuns != 2000 {
+		t.Fatalf("rev431 应为 2000：%d", v.MaxRuns)
+	}
+	pkg := filepath.Join(root, "PACKAGE")
+	if err := os.WriteFile(pkg, []byte("3ad8f9b rev474 S56 2026-11-30\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(pkg, later, later); err != nil {
+		t.Fatal(err)
+	}
+	v, err = cachedContestSeasons(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.MaxRuns != 10000 {
+		t.Fatalf("只换 PACKAGE 后应重读成 10000：%d", v.MaxRuns)
+	}
+}

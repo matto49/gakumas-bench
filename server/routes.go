@@ -169,6 +169,7 @@ func (app *App) routes(static, web string) http.Handler {
 
 	// 竞技场：不用登录（contest.go）
 	api.GET("/contest/seasons", plain(app.handleContestSeasons))
+	api.GET("/contest/estimate", plain(app.handleContestEstimate))
 	api.POST("/contest/sims", plain(app.handleContestSubmit))
 	api.GET("/contest/sims/:id", plain(app.handleContestGet))
 	api.DELETE("/contest/sims/:id", plain(app.handleContestCancel))
