@@ -5,8 +5,8 @@ import { cardName, idolThumbUrl, spriteUrl, useAltCatalog, useCatalog, useLang, 
 import type { Catalog } from '../../lib/api'
 import type { DeckCard } from '../../lib/assist'
 import {
-  defaultLoadout, defaultParams, firstFittingStage, isDefaultParams, packGC1, parseGC1, planFits, saveLoadout, seasonLabel,
-  srcOf, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type IssueField, type Quad,
+  aboutSeconds, bonusPermils, defaultLoadout, defaultParams, firstFittingStage, isDefaultParams, packGC1, parseGC1, planFits, saveLoadout, seasonLabel,
+  srcOf, useEstimate, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type IssueField, type Quad,
 } from '../../lib/contest'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -19,14 +19,26 @@ import { PlanText, StageBar, StageItems } from './Common'
 
 type Pick = null | 'idol' | 'item' | 'main' | 'sub'
 
-/** 局数：常用几档 + 手填；服务器收 10–2000 局（server/contest.go） */
-export const RUN_PRESETS = [100, 500, 1000, 2000]
-export const RUN_LIMITS: [number, number] = [10, 2000]
-export const clampRuns = (n: number) => Math.max(RUN_LIMITS[0], Math.min(RUN_LIMITS[1], Math.round(Number.isFinite(n) ? n : 1000)))
+/** 局数：常用几档 + 手填；上限由服务器按模拟包版本给（server/contest.go contestMaxRuns：新包 10000，旧包 2000） */
+export const runPresets = (max: number) => [100, 500, 1000, 2000, 5000, 10000].filter((n) => n <= max)
+export const clampRuns = (n: number, max = 2000) => Math.max(10, Math.min(max, Math.round(Number.isFinite(n) ? n : 1000)))
 /** 手填的局数：空着或不是数字就保留原来的局数（Number('') 是 0，原来会被夹成 10 局还记进本机设置） */
-const runsFrom = (text: string, prev: number) => {
+const runsFrom = (text: string, prev: number, max: number) => {
   const n = Number(text)
-  return text.trim() === '' || !Number.isFinite(n) ? prev : clampRuns(n)
+  return text.trim() === '' || !Number.isFinite(n) ? prev : clampRuns(n, max)
+}
+
+/** 一份回忆技能卡的容量：主数据每张卡这一档的评价值（ev）× 3，和 gktools 的「容量」同一口径；偶像固有卡和定制不算。
+ *  目录还没有评价值（旧目录）时回 null */
+function capacity(cat: Catalog | null, cards: DeckCard[], sigCards: Set<string>) {
+  let total = 0, known = false
+  for (const c of cards) {
+    if (sigCards.has(c.id)) continue
+    const lv = cat?.cards[c.id]?.up as Record<string, { ev?: number }> | undefined
+    const ev = lv?.[String(c.up)]?.ev ?? lv?.['0']?.ev
+    if (ev != null) { total += ev * 3; known = true }
+  }
+  return known ? total : null
 }
 
 const RARITY_ORDER = ['L', 'SSR', 'SR', 'R', 'N']
@@ -74,6 +86,9 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
   const [custom, setCustom] = useState<{ group: 'main' | 'sub'; i: number } | null>(null)
   const [importing, setImporting] = useState(false)
   const [runsText, setRunsText] = useState<string | null>(null)
+  const maxRuns = seasons.max_runs ?? 2000
+  const est = useEstimate(runs)
+  const permils = bonusPermils(stage?.curve, l.params, l.support)
   const alt = useAltCatalog(pick !== null)
   const sig = useMemo(() => signatures(cat), [cat])
   const bad = (f: IssueField) => problems.find((p) => p.field === f)?.text
@@ -287,6 +302,11 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
           <Num label="支援加成 %" value={l.support} step={0.01} onChange={(v) => set({ support: v })} bad={!!bad('support')} />
           <p className="pb-1 text-[12px] leading-snug text-ink-3">支援卡强化解锁的「サポートボーナス」，按游戏里显示的百分比填，比如 1.88；不知道就填 0</p>
         </div>
+        {permils && (
+          <p className="num mt-2 text-[13px] text-ink-2" title="按这个舞台的得分曲线和支援加成算，和模拟器里一样">
+            得分倍率：Vo <b className="text-ink">{permils[0] / 10}%</b> · Da <b className="text-ink">{permils[1] / 10}%</b> · Vi <b className="text-ink">{permils[2] / 10}%</b>
+          </p>
+        )}
         {bad('support') && <p className="mt-1 text-[12.5px] text-red-600">{bad('support')}</p>}
       </Block>
 
@@ -309,7 +329,9 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
 
       {/* 5. 技能卡 */}
       {(['main', 'sub'] as const).map((g) => (
-        <Block key={g} title={`${g === 'main' ? '主回忆' : '副回忆'}技能卡 ${l[g].length} / 6`} problem={g === 'main' ? bad('cards') : undefined}>
+        <Block key={g} title={`${g === 'main' ? '主回忆' : '副回忆'}技能卡 ${l[g].length} / 6`} problem={g === 'main' ? bad('cards') : undefined}
+          hint={capacity(cat, l[g], sig.cards) != null ? `容量 ${capacity(cat, l[g], sig.cards)}` : undefined}
+          hintTitle="主数据里每张卡的评价值 × 3（和 gktools 的「容量」同一口径）；不算偶像固有卡和定制">
           <div className="grid gap-2 xl:grid-cols-2">
             {l[g].map((c, i) => (
               <CardRow key={i} card={c} altName={altTitle(alt, 'cards', c.id)} moveLabel={g === 'main' ? '移到副回忆' : '移到主回忆'}
@@ -329,7 +351,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[13px] font-semibold text-ink">模拟局数</span>
           <div role="group" aria-label="模拟局数" className="inline-flex gap-0.5 rounded-full bg-surface-2 p-1">
-            {RUN_PRESETS.map((n) => (
+            {runPresets(maxRuns).map((n) => (
               <button key={n} type="button" aria-pressed={runs === n} onClick={() => { setRuns(n); setRunsText(null) }}
                 className={cx('num min-h-[36px] cursor-pointer rounded-full px-3 text-[13px] font-semibold', runs === n ? 'bg-surface text-ink shadow-[inset_0_0_0_1px_var(--color-line)]' : 'text-ink-2 hover:text-ink')}>
                 {n}
@@ -337,9 +359,9 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
             ))}
           </div>
           <label className="flex items-center gap-1.5 text-[13px] text-ink-2">
-            <Input type="number" inputMode="numeric" min={RUN_LIMITS[0]} max={RUN_LIMITS[1]} step={10} aria-label={`模拟局数（手填 ${RUN_LIMITS[0]}–${RUN_LIMITS[1]}）`}
+            <Input type="number" inputMode="numeric" min={10} max={maxRuns} step={10} aria-label={`模拟局数（手填 10–${maxRuns}）`}
               value={runsText ?? String(runs)} onChange={(e) => setRunsText(e.target.value)}
-              onBlur={() => { if (runsText !== null) { setRuns(runsFrom(runsText, runs)); setRunsText(null) } }}
+              onBlur={() => { if (runsText !== null) { setRuns(runsFrom(runsText, runs, maxRuns)); setRunsText(null) } }}
               className="num h-[40px] w-[6.5em]" />
             局
           </label>
@@ -349,9 +371,15 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
           <Input value={l.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} placeholder="编成名（保存时用，可不填）" className="h-[44px]" />
         </label>
         <Button className="h-[48px] w-full text-[15px]" disabled={problems.length > 0 || busy}
-          onClick={() => { const n = runsText !== null ? runsFrom(runsText, runs) : runs; setRuns(n); setRunsText(null); onRun(n) }}>
+          onClick={() => { const n = runsText !== null ? runsFrom(runsText, runs, maxRuns) : runs; setRuns(n); setRunsText(null); onRun(n) }}>
           {busy ? '模拟中…' : stale ? '重新模拟' : '模拟'}
         </Button>
+        {!busy && est.data && (
+          <p className="num -mt-1 text-center text-[12.5px] text-ink-3">
+            {runs} 局预计{aboutSeconds(est.data.seconds)}
+            {est.data.ahead > 0 && `；前面还有 ${est.data.ahead} 个任务，要先等${aboutSeconds(est.data.wait)}`}
+          </p>
+        )}
         {problems.length > 0 && (
           <ul className="space-y-0.5 text-center text-[12.5px] text-red-600">{problems.map((p) => <li key={p.field}>{p.text}</li>)}</ul>
         )}
@@ -400,11 +428,11 @@ function LangToggle() {
   )
 }
 
-function Block({ title, hint, problem, children }: { title: string; hint?: string; problem?: string; children: React.ReactNode }) {
+function Block({ title, hint, hintTitle, problem, children }: { title: string; hint?: string; hintTitle?: string; problem?: string; children: React.ReactNode }) {
   return (
     <div>
       <h3 className="mb-2 flex flex-wrap items-baseline gap-x-2 text-[14px] font-bold text-ink">
-        {title}{hint && <span className="text-[12px] font-normal text-ink-3">{hint}</span>}
+        {title}{hint && <span className="text-[12px] font-normal text-ink-3" title={hintTitle}>{hint}</span>}
         {problem && <span className="text-[12px] font-normal text-red-600">{problem}</span>}
       </h3>
       {children}

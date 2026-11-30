@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -43,6 +44,14 @@ type contestStage struct {
 	Vocal          int      `json:"vocal"`
 	Dance          int      `json:"dance"`
 	Visual         int      `json:"visual"`
+	// 得分曲线：[[参数, Vo‰, Da‰, Vi‰], …]（包里 ProduceExamBattleScoreConfig，按参数从小到大）；页面用它在模拟前算得分倍率
+	Curve [][4]int `json:"curve,omitempty"`
+}
+
+// contestRawStage 赛季表里的一关：页面要的白名单字段，加上取得分曲线用的编号（不发给页面）
+type contestRawStage struct {
+	contestStage
+	ScoreConfigID string `json:"produceExamBattleScoreConfigId"`
 }
 
 type contestSeason struct {
@@ -54,6 +63,60 @@ type contestSeason struct {
 type contestSeasons struct {
 	Package string          `json:"package"`
 	Seasons []contestSeason `json:"seasons"`
+	MaxRuns int             `json:"max_runs"` // 一次最多跑几局：包 rev435 起 10000，更早 2000（contestMaxRuns）
+}
+
+var contestRevRe = regexp.MustCompile(`\brev(\d+)\b`)
+
+// contestMaxRuns 包能跑的局数上限：模拟包 rev435 起收 10–10000 局（memory.SIM_RUNS），更早的包到 2000 为止
+func contestMaxRuns(pkg string) int {
+	if m := contestRevRe.FindStringSubmatch(pkg); m != nil {
+		if rev, _ := strconv.Atoi(m[1]); rev >= 435 {
+			return 10000
+		}
+	}
+	return 2000
+}
+
+// loadScoreCurves 包里的得分曲线表，编号 → 按参数排好的点（和模拟包 formation.score_curve 读法一样）；表不在就是空的
+func loadScoreCurves(path string) map[string][][4]int {
+	out := map[string][][4]int{}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if !strings.Contains(line, "\"decoded\"") {
+			continue
+		}
+		var row struct {
+			Status  string `json:"decode_status"`
+			Decoded struct {
+				ID        string `json:"id"`
+				Parameter *int   `json:"parameter"`
+				Vo        int    `json:"vocalPermil"`
+				Da        int    `json:"dancePermil"`
+				Vi        int    `json:"visualPermil"`
+			} `json:"decoded"`
+			Outer struct {
+				Parameter *int `json:"Parameter"`
+			} `json:"outer"`
+		}
+		if json.Unmarshal([]byte(line), &row) != nil || (row.Status != "" && row.Status != "decoded") || row.Decoded.ID == "" {
+			continue
+		}
+		x := 0
+		if row.Outer.Parameter != nil {
+			x = *row.Outer.Parameter
+		} else if row.Decoded.Parameter != nil {
+			x = *row.Decoded.Parameter
+		}
+		out[row.Decoded.ID] = append(out[row.Decoded.ID], [4]int{x, row.Decoded.Vo, row.Decoded.Da, row.Decoded.Vi})
+	}
+	for _, pts := range out {
+		sort.SliceStable(pts, func(i, j int) bool { return pts[i][0] < pts[j][0] })
+	}
+	return out
 }
 
 func seasonNumber(id string) int {
@@ -68,7 +131,11 @@ func loadContestSeasons(root string) (*contestSeasons, error) {
 		return nil, err
 	}
 	var raw struct {
-		PvpRateConfig []contestSeason `json:"PvpRateConfig"`
+		PvpRateConfig []struct {
+			ID          string            `json:"id"`
+			Description string            `json:"description"`
+			Stages      []contestRawStage `json:"stages"`
+		} `json:"PvpRateConfig"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return nil, err
@@ -76,13 +143,19 @@ func loadContestSeasons(root string) (*contestSeasons, error) {
 	if len(raw.PvpRateConfig) == 0 {
 		return nil, errors.New("contest.json 里没有赛季")
 	}
-	out := &contestSeasons{Seasons: raw.PvpRateConfig}
-	for i := range out.Seasons {
-		for j := range out.Seasons[i].Stages {
-			if out.Seasons[i].Stages[j].ProduceItemIDs == nil {
-				out.Seasons[i].Stages[j].ProduceItemIDs = []string{}
+	curves := loadScoreCurves(filepath.Join(root, "GakumasCLI", "ro", "master", "tables", "ProduceExamBattleScoreConfig.jsonl"))
+	out := &contestSeasons{}
+	for _, rs := range raw.PvpRateConfig {
+		cs := contestSeason{ID: rs.ID, Description: rs.Description, Stages: make([]contestStage, 0, len(rs.Stages))}
+		for _, st := range rs.Stages {
+			x := st.contestStage
+			if x.ProduceItemIDs == nil {
+				x.ProduceItemIDs = []string{}
 			}
+			x.Curve = curves[st.ScoreConfigID]
+			cs.Stages = append(cs.Stages, x)
 		}
+		out.Seasons = append(out.Seasons, cs)
 	}
 	sort.SliceStable(out.Seasons, func(i, j int) bool {
 		return seasonNumber(out.Seasons[i].ID) > seasonNumber(out.Seasons[j].ID)
@@ -90,6 +163,7 @@ func loadContestSeasons(root string) (*contestSeasons, error) {
 	if p, err := os.ReadFile(filepath.Join(root, "PACKAGE")); err == nil {
 		out.Package = strings.TrimSpace(string(p))
 	}
+	out.MaxRuns = contestMaxRuns(out.Package)
 	return out, nil
 }
 
@@ -156,8 +230,114 @@ type contestJob struct {
 	Dir     string
 	State   string // queued / running / done / failed / canceled
 	Err     string
+	Runs    int
 	cancel  context.CancelFunc
 	created time.Time
+	started time.Time
+}
+
+// ---------------------------------------------------------------- 预计时间
+//
+// 用最近 contestRecentMax 个跑完的任务的 timing（result.json：load 秒、games 秒、runs 局）取中位数：
+// 一个任务预计 = 加载 + 局数 × 每局秒数。还没有跑完过的任务时用缺省值。
+
+const (
+	contestRecentMax      = 20
+	contestLoadDefault    = 4.0
+	contestPerGameDefault = 0.002
+)
+
+type contestTiming struct{ load, perGame float64 }
+
+func median(xs []float64) float64 {
+	ys := append([]float64(nil), xs...)
+	sort.Float64s(ys)
+	n := len(ys)
+	if n%2 == 1 {
+		return ys[n/2]
+	}
+	return (ys[n/2-1] + ys[n/2]) / 2
+}
+
+// readContestTiming 一个跑完的任务的加载秒数和每局秒数
+func readContestTiming(dir string) (contestTiming, bool) {
+	b, err := os.ReadFile(filepath.Join(dir, "result.json"))
+	if err != nil {
+		return contestTiming{}, false
+	}
+	var v struct {
+		Runs   int `json:"runs"`
+		Timing struct {
+			Load  float64 `json:"load"`
+			Games float64 `json:"games"`
+		} `json:"timing"`
+	}
+	if json.Unmarshal(b, &v) != nil || v.Runs <= 0 || v.Timing.Games <= 0 {
+		return contestTiming{}, false
+	}
+	return contestTiming{load: v.Timing.Load, perGame: v.Timing.Games / float64(v.Runs)}, true
+}
+
+// contestEstimateLocked 跑 runs 局预计要几秒（调用时持有 contestMu）
+func (a *App) contestEstimateLocked(runs int) float64 {
+	load, pg := contestLoadDefault, contestPerGameDefault
+	if n := len(a.contestRecent); n > 0 {
+		ls, ps := make([]float64, n), make([]float64, n)
+		for i, t := range a.contestRecent {
+			ls[i], ps[i] = t.load, t.perGame
+		}
+		load, pg = median(ls), median(ps)
+	}
+	return load + float64(runs)*pg
+}
+
+// contestRunningLeftLocked 正在跑的任务还要几秒：有进度按剩下的局数算，没有按开始以来的时间扣
+func (a *App) contestRunningLeftLocked() float64 {
+	j := a.contestRunning
+	if j == nil {
+		return 0
+	}
+	total := a.contestEstimateLocked(j.Runs)
+	if p := lastProgress(j.Dir); p != nil {
+		var v struct{ Done, Total int }
+		if json.Unmarshal(p, &v) == nil && v.Total > 0 && v.Done > 0 {
+			per := (total - a.contestEstimateLocked(0)) / float64(j.Runs)
+			return math.Max(0, float64(v.Total-v.Done)*per)
+		}
+	}
+	return math.Max(1, total-time.Since(j.started).Seconds())
+}
+
+// contestWaitLocked 排在 j 前面的任务（正在跑的那个加上队列里在它前面的）还要几秒；j 为 nil 时是整个队列
+func (a *App) contestWaitLocked(j *contestJob) float64 {
+	wait := a.contestRunningLeftLocked()
+	for _, q := range a.contestQueue {
+		if q == j {
+			break
+		}
+		wait += a.contestEstimateLocked(q.Runs)
+	}
+	return wait
+}
+
+func round1(x float64) float64 { return math.Round(x*10) / 10 }
+
+// handleContestEstimate GET /api/contest/estimate?runs=N：这么多局预计几秒、前面有几个任务、要等几秒
+func (a *App) handleContestEstimate(w http.ResponseWriter, r *http.Request) {
+	if !a.contest.ok() {
+		fail(w, 503, contestUnavailable)
+		return
+	}
+	runs, _ := strconv.Atoi(r.URL.Query().Get("runs"))
+	runs = max(10, min(runs, 10000))
+	a.contestMu.Lock()
+	est, wait := a.contestEstimateLocked(runs), a.contestWaitLocked(nil)
+	ahead := len(a.contestQueue)
+	if a.contestRunning != nil {
+		ahead++
+	}
+	a.contestMu.Unlock()
+	writeJSONResp(w, 200, map[string]any{"seconds": round1(est), "wait": round1(wait), "ahead": ahead})
 }
 
 func (a *App) contestJobsDir() string { return filepath.Join(a.store.Data, "contest", "jobs") }
@@ -167,6 +347,11 @@ func (a *App) contestTimeoutOr() time.Duration {
 		return a.contestTimeout
 	}
 	return 120 * time.Second
+}
+
+// contestTimeoutFor 超时按局数放宽：每 2000 局一份 contestTimeoutOr（10000 局是 5 份）
+func (a *App) contestTimeoutFor(runs int) time.Duration {
+	return a.contestTimeoutOr() * time.Duration(max(1, (runs+1999)/2000))
 }
 
 func (a *App) contestQueueMaxOr() int {
@@ -245,6 +430,7 @@ func (a *App) handleContestSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j := &contestJob{ID: newID(12), IP: ip, State: "queued", created: time.Now()}
+	j.Runs, _ = job["runs"].(int)
 	j.Dir = filepath.Join(a.contestJobsDir(), j.ID)
 	if err := os.MkdirAll(j.Dir, 0o755); err != nil {
 		a.contestMu.Unlock()
@@ -278,8 +464,8 @@ func (a *App) contestNextLocked() {
 	}
 	j := a.contestQueue[0]
 	a.contestQueue = a.contestQueue[1:]
-	ctx, cancel := context.WithTimeout(context.Background(), a.contestTimeoutOr())
-	j.cancel, j.State = cancel, "running"
+	ctx, cancel := context.WithTimeout(context.Background(), a.contestTimeoutFor(j.Runs))
+	j.cancel, j.State, j.started = cancel, "running", time.Now()
 	a.contestRunning = j
 	mk := a.contestCmd
 	if mk == nil {
@@ -301,6 +487,7 @@ func (a *App) contestNextLocked() {
 	}
 	go func() {
 		err := cmd.Wait()
+		tm, timed := readContestTiming(j.Dir)
 		a.contestMu.Lock()
 		defer a.contestMu.Unlock()
 		switch {
@@ -312,6 +499,12 @@ func (a *App) contestNextLocked() {
 			log.Printf("竞技场任务 %s 失败：%v（详见 worker.log）", j.ID, err)
 			a.contestFinishLocked(j, "failed", "模拟失败了，检查一下编成再试")
 		default:
+			if timed {
+				a.contestRecent = append(a.contestRecent, tm)
+				if len(a.contestRecent) > contestRecentMax {
+					a.contestRecent = a.contestRecent[len(a.contestRecent)-contestRecentMax:]
+				}
+			}
 			a.contestFinishLocked(j, "done", "")
 		}
 		cancel()
@@ -365,7 +558,7 @@ func (a *App) handleContestGet(w http.ResponseWriter, r *http.Request) {
 	a.contestMu.Lock()
 	j := a.contestJobs[id]
 	var state, msg, dir string
-	pos := 0
+	pos, eta := 0, 0.0
 	if j != nil {
 		state, msg, dir = j.State, j.Err, j.Dir
 		if state == "queued" {
@@ -377,6 +570,9 @@ func (a *App) handleContestGet(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+			eta = a.contestWaitLocked(j) + a.contestEstimateLocked(j.Runs)
+		} else if state == "running" {
+			eta = a.contestRunningLeftLocked()
 		}
 	}
 	a.contestMu.Unlock()
@@ -395,9 +591,13 @@ func (a *App) handleContestGet(w http.ResponseWriter, r *http.Request) {
 	switch state {
 	case "queued":
 		out["position"] = pos
+		out["eta"] = round1(eta)
 	case "running":
 		if p := lastProgress(dir); p != nil {
 			out["progress"] = p
+		}
+		if j != nil {
+			out["eta"] = round1(eta)
 		}
 	case "done":
 		b, err := os.ReadFile(filepath.Join(dir, "result.json"))
@@ -568,7 +768,11 @@ func validateContestJob(body map[string]any, seasons *contestSeasons) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	runs, err := intIn(body["runs"], 10, 2000, "局数")
+	maxRuns := seasons.MaxRuns
+	if maxRuns == 0 {
+		maxRuns = 2000
+	}
+	runs, err := intIn(body["runs"], 10, maxRuns, "局数")
 	if err != nil {
 		return nil, err
 	}

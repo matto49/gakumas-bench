@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { useCatalog } from '../lib/catalog'
-import { cancelSim, defaultLoadout, issues, jobOf, parseGC1, pushHistory, sanitizeLoadout, seasonLabel, submitSim, useContestSeasons, useSim, type ContestLoadout, type ContestSeasons, type SimState } from '../lib/contest'
+import { aboutSeconds, cancelSim, defaultLoadout, issues, jobOf, packGS1, parseGC1, parseGS1, pushHistory, sanitizeLoadout, seasonLabel, submitSim, useContestSeasons, useSim, type ContestLoadout, type ContestSeasons, type SharedResult, type SimState } from '../lib/contest'
 import { int } from '../lib/format'
 import { Button } from '@/components/ui/button'
 import { ContestTabs, PlanText, StageBar, StageItems } from '../components/contest/Common'
@@ -33,10 +33,10 @@ const DRAFT = 'gkb-contest-draft'
 const RUN = 'gkb-contest-run'
 const RUNS = 'gkb-contest-runs'
 
-function readRuns() {
+function readRuns(max: number) {
   try {
     const v = Number(localStorage.getItem(RUNS))
-    return v ? clampRuns(v) : 1000
+    return v ? clampRuns(v, max) : 1000
   } catch {
     return 1000
   }
@@ -85,7 +85,10 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
   const cat = useCatalog()
   const [params, setParams] = useSearchParams()
   const [lo, setLo] = useState<ContestLoadout>(() => readDraft() ?? defaultLoadout(seasons.seasons[0]?.id ?? '', 0, seasons.seasons[0]?.stages[0]))
-  const [runs, setRunsState] = useState(readRuns)
+  const maxRuns = seasons.max_runs ?? 2000
+  const [runs, setRunsState] = useState(() => readRuns(maxRuns))
+  // 别人分享的结果（?r=GS1…）：编成带入，分享者的数字先摆着，按同样局数重跑就是同一组种子
+  const [shared, setShared] = useState<SharedResult | null>(null)
   const setRuns = (n: number) => {
     setRunsState(n)
     try { localStorage.setItem(RUNS, String(n)) } catch { /* 存不了就只在这一页 */ }
@@ -105,6 +108,16 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
       (e: Error) => toast.error('链接里的编成读不出来', { description: e.message }),
     )
   }, [params, setParams])
+  // 结果分享链接：?r=<GS1>
+  useEffect(() => {
+    const code = params.get('r')
+    if (!code) return
+    setParams({}, { replace: true })
+    parseGS1(code).then(
+      (x) => { setLo(x.l); setRunsState(clampRuns(x.runs, maxRuns)); setShared(x) },
+      (e: Error) => toast.error('链接里的结果读不出来', { description: e.message }),
+    )
+  }, [params, setParams, maxRuns])
   // 舞台一览点过来：?season=&stage=
   useEffect(() => {
     const sid = params.get('season')
@@ -142,6 +155,7 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
 
   const run = async (n: number = runs) => {
     setSubmitErr(null)
+    setShared(null)
     try {
       const r = await submitSim(lo, n)
       setRanWith({ lo, runs: n })
@@ -159,15 +173,36 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
       <div ref={resultRef} className="min-w-0 scroll-mt-20">
         {submitErr && <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">{submitErr}</p>}
         {sim.error && <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">取不到模拟进度：{(sim.error as Error).message}</p>}
+        {shared && <SharedBanner x={shared} pkg={seasons.package} canRun={problems.length === 0 && !busy} onRun={() => void run(clampRuns(shared.runs, maxRuns))} />}
         {st && <RunStatus st={st} onCancel={() => simId && void cancelSim(simId).then(() => sim.refetch())} />}
-        {st?.state === 'done' && <Result r={st.result} runs={ranWith?.runs ?? st.result.stats.n} stale={stale} />}
-        {!st && !submitErr && (
+        {st?.state === 'done' && <Result r={st.result} runs={ranWith?.runs ?? st.result.stats.n} stale={stale}
+          onShare={ranWith && !stale ? async () => {
+            const code = await packGS1({ l: ranWith.lo, runs: ranWith.runs, pkg: seasons.package, stats: st.result.stats })
+            await navigator.clipboard.writeText(`${location.origin}/contest?r=${code}`)
+            toast.success('结果分享链接已复制', { description: '对方打开能看到这份编成和你的分数，点一下按同样的种子重跑' })
+          } : undefined} />}
+        {!st && !submitErr && !shared && (
           <div className="rounded-2xl border border-dashed border-line-strong p-6 text-[13.5px] leading-relaxed text-ink-2 max-lg:hidden">
             <p className="font-semibold text-ink">结果会出现在这里</p>
             <p className="mt-1">左边选好舞台和偶像卡就能点「模拟」：三维和体力先用舞台的示例值，换成你回忆的数值结果才准。同样的局数用同一组种子，两份编成可以在「比较」里对着看。</p>
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/** 别人分享的结果：分享时的分数和数据版本；按同样局数重跑（种子起点固定，同一数据版本结果完全一样） */
+function SharedBanner({ x, pkg, canRun, onRun }: { x: SharedResult; pkg: string; canRun: boolean; onRun: () => void }) {
+  const s = x.stats
+  return (
+    <div className="mb-4 rounded-2xl border border-brand/40 bg-brand-tint p-4 text-[13.5px] text-ink-2">
+      <p className="font-semibold text-ink">分享的结果（{s.n} 局）</p>
+      <p className="num mt-1">平均 <b className="text-ink">{Math.round(s.mean).toLocaleString()}</b> · 中位 <b className="text-ink">{Math.round(s.median).toLocaleString()}</b> · P10 {Math.round(s.p10).toLocaleString()} · P90 {Math.round(s.p90).toLocaleString()} · 最低 {Math.round(s.min).toLocaleString()} · 最高 {Math.round(s.max).toLocaleString()}</p>
+      <p className="mt-1 text-[12.5px] text-ink-3">
+        编成已经带入左边。{x.pkg && x.pkg !== pkg ? `分享时的数据版本是 ${x.pkg}，网站现在是 ${pkg}，重跑的结果可能不一样。` : '数据版本相同，按同样局数重跑会得到同样的分数。'}
+      </p>
+      <Button className="mt-3 h-[44px]" disabled={!canRun} onClick={onRun}>按同样的种子重跑 {x.runs} 局</Button>
     </div>
   )
 }
@@ -179,12 +214,14 @@ function RunStatus({ st, onCancel }: { st: SimState; onCancel: () => void }) {
     return <p className="rounded-xl border border-line bg-surface-2 px-4 py-3 text-[13.5px] text-ink-2">{st.state === 'canceled' ? '已取消' : st.error}</p>
   }
   const p = st.state === 'running' ? st.progress : undefined
+  const eta = st.state === 'queued' || st.state === 'running' ? st.eta : undefined
   const frac = p?.total ? Math.min(1, (p.done ?? 0) / p.total) : 0
   return (
     <div className="rounded-2xl border border-line bg-surface p-4" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-[14px] font-semibold text-ink">
           {st.state === 'queued' ? (st.position > 0 ? `排队中，前面还有 ${st.position - 1} 个` : '马上开始') : p?.total ? `模拟中 ${p.done ?? 0} / ${p.total}` : '准备中（读数据、编牌组）'}
+          {eta != null && eta > 0 && <span className="ml-2 text-[12.5px] font-normal text-ink-3">{st.state === 'queued' ? '预计' : '还要'}{aboutSeconds(eta)}</span>}
         </p>
         <Button variant="outline" className="h-[40px]" onClick={onCancel}>取消</Button>
       </div>

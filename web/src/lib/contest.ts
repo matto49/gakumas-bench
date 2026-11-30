@@ -14,9 +14,30 @@ export type ContestStage = {
   vocal: number
   dance: number
   visual: number
+  /** 得分曲线 [[参数, Vo‰, Da‰, Vi‰], …]（服务器从包里读；旧服务器没有） */
+  curve?: [number, number, number, number][]
 }
 export type ContestSeason = { id: string; description: string; stages: ContestStage[] }
-export type ContestSeasons = { package: string; seasons: ContestSeason[] }
+/** max_runs：服务器按模拟包版本给的局数上限（旧服务器没有，按 2000） */
+export type ContestSeasons = { package: string; seasons: ContestSeason[]; max_runs?: number }
+
+/** 得分倍率（千分比），和模拟包 formation.bonus_permils 一样算：ceil10(floor(ceil10(1000 + 曲线(参数)) × (10000 + 支援万分比) / 10000)) */
+export function bonusPermils(curve: ContestStage['curve'], params: [number, number, number], supportPct: number): [number, number, number] | null {
+  if (!curve?.length) return null
+  const ceil10 = (v: number) => Math.ceil(v / 10 - 1e-9) * 10
+  const interp = (col: 1 | 2 | 3, x: number) => {
+    const last = curve[curve.length - 1]
+    if (x >= last[0]) return last[col]
+    for (let i = 0; i + 1 < curve.length; i++) {
+      const a = curve[i], b = curve[i + 1]
+      if (a[0] <= x && x <= b[0]) return a[col] + ((b[col] - a[col]) * (x - a[0])) / (b[0] - a[0])
+    }
+    return curve[0][col]
+  }
+  const sp = Math.round(supportPct * 100)
+  const one = (col: 1 | 2 | 3, x: number) => ceil10(Math.floor((ceil10(1000 + interp(col, Math.trunc(x))) * (10000 + sp)) / 10000))
+  return [one(1, params[0]), one(2, params[1]), one(3, params[2])]
+}
 
 export const useContestSeasons = () => useApi<ContestSeasons>('api/contest/seasons')
 
@@ -187,7 +208,9 @@ export function sanitizeLoadout(x: unknown): ContestLoadout | null {
 // ---------------------------------------------------------------- 模拟任务
 export type SimStats = { n: number; min: number; p10: number; p25: number; mean: number; median: number; p75: number; p90: number; max: number; sd: number }
 export type SimPlay = { turn: number; card_id: string; up: number; ptype: number; score: number; stamina: number; block: number }
-export type SimLog = { seed: number; score: number; plays: SimPlay[] }
+/** 手牌（新版模拟包才有）：每次决定时的手牌 [卡, 强化] 和这次打出的卡（null = 结束这回合） */
+export type SimDecision = { turn: number; hand: [string, number][]; play: [string, number] | null }
+export type SimLog = { seed: number; score: number; plays: SimPlay[]; hands?: SimDecision[] }
 export type SimResult = {
   stats: SimStats
   scores: number[]
@@ -200,11 +223,13 @@ export type SimResult = {
   criteria: number[]
   turns_limit: number
   timing: { load: number; games: number; workers: number }
+  trace?: { seconds: number; games: number; mismatch: unknown[] }
+  runs?: number
 }
 export type SimProgress = { done?: number; total?: number; phase?: string; partial?: Partial<SimStats> }
 export type SimState =
-  | { id: string; state: 'queued'; position: number }
-  | { id: string; state: 'running'; progress?: SimProgress }
+  | { id: string; state: 'queued'; position: number; eta?: number }
+  | { id: string; state: 'running'; progress?: SimProgress; eta?: number }
   | { id: string; state: 'done'; result: SimResult }
   | { id: string; state: 'failed' | 'canceled'; error: string }
 
@@ -225,6 +250,49 @@ export function useSim(id: string | null) {
     },
     staleTime: Infinity,
   })
+}
+
+/** 跑 runs 局预计几秒、前面有几个任务、要等几秒（服务器按最近的任务估） */
+export function useEstimate(runs: number) {
+  return useQuery({
+    queryKey: ['contest-estimate', runs],
+    queryFn: () => api<{ seconds: number; wait: number; ahead: number }>(`api/contest/estimate?runs=${runs}`),
+    staleTime: 5_000,
+    refetchInterval: 15_000,
+    retry: false,
+  })
+}
+
+/** 秒数说成「约 N 秒 / 约 N 分钟」 */
+export function aboutSeconds(s: number) {
+  if (s < 90) return `约 ${Math.max(1, Math.round(s))} 秒`
+  return `约 ${Math.round(s / 60)} 分钟`
+}
+
+// ---------------------------------------------------------------- 结果分享码 GS1
+/** 分享的结果：编成、局数、跑的时候的数据版本和统计值。种子起点固定，同一包版本按同样局数重跑结果完全一样 */
+export type SharedResult = { l: ContestLoadout; runs: number; pkg: string; stats: Pick<SimStats, 'n' | 'min' | 'mean' | 'median' | 'p10' | 'p90' | 'max'> }
+
+/** GS1 + base64url(raw deflate(JSON {v, l, runs, pkg, s})) */
+export async function packGS1(x: SharedResult) {
+  const s = { n: x.stats.n, min: x.stats.min, mean: x.stats.mean, median: x.stats.median, p10: x.stats.p10, p90: x.stats.p90, max: x.stats.max }
+  return 'GS1' + b64url(await deflateRaw(new TextEncoder().encode(JSON.stringify({ v: 1, l: x.l, runs: x.runs, pkg: x.pkg, s }))))
+}
+
+export async function parseGS1(input: string): Promise<SharedResult> {
+  const code = input.trim()
+  if (!code.startsWith('GS1') || code.length < 8) throw new Error('这不是竞技场结果分享码（GS1 开头）')
+  let o: { l?: unknown; runs?: unknown; pkg?: unknown; s?: Record<string, unknown> }
+  try {
+    o = JSON.parse(new TextDecoder().decode(await inflateRaw(unb64url(code.slice(3)))))
+  } catch {
+    throw new Error('码读不出来，可能没复制全')
+  }
+  const l = sanitizeLoadout(o?.l)
+  if (!l) throw new Error('码里没有编成')
+  const st = o.s ?? {}
+  const stats = { n: num(st.n), min: num(st.min), mean: num(st.mean), median: num(st.median), p10: num(st.p10), p90: num(st.p90), max: num(st.max) }
+  return { l, runs: Math.max(10, Math.min(10000, Math.trunc(num(o.runs, 1000)))), pkg: str(o.pkg).slice(0, 80), stats }
 }
 
 /** 结果里的卡牌 id 末尾的 + 表示强化次数 */

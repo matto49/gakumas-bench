@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
-import { ArrowDownUp, Download } from 'lucide-react'
+import { ArrowDownUp, Download, Share2 } from 'lucide-react'
 import { cardName, spriteUrl, useCatalog } from '../../lib/catalog'
 import { compact, int } from '../../lib/format'
-import { splitCardId, type SimResult } from '../../lib/contest'
+import { splitCardId, type SimPlay, type SimResult } from '../../lib/contest'
 import { niceTicks, useWidth } from '../Charts'
 import { AttrChip, cx, SectionTitle } from '../ui'
 
@@ -17,11 +17,11 @@ function ticksCover(max: number, n: number) {
   return t
 }
 
-export function Result({ r, runs, stale }: { r: SimResult; runs: number; stale?: boolean }) {
+export function Result({ r, runs, stale, onShare }: { r: SimResult; runs: number; stale?: boolean; onShare?: () => void }) {
   return (
     <section className="space-y-6">
       {stale && <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900">这份结果是改编成之前算的；点「重新模拟」看现在的编成</p>}
-      <Stats r={r} runs={runs} />
+      <Stats r={r} runs={runs} onShare={onShare} />
       <LeftOut r={r} />
       <div className="grid gap-6">
         <div className="min-w-0">
@@ -40,7 +40,7 @@ export function Result({ r, runs, stale }: { r: SimResult; runs: number; stale?:
   )
 }
 
-function Stats({ r, runs }: { r: SimResult; runs: number }) {
+function Stats({ r, runs, onShare }: { r: SimResult; runs: number; onShare?: () => void }) {
   const s = r.stats
   const cells: [string, number][] = [['平均', s.mean], ['中位数', s.median], ['P10', s.p10], ['P90', s.p90], ['最低', s.min], ['最高', s.max], ['标准差', s.sd]]
   return (
@@ -59,9 +59,16 @@ function Stats({ r, runs }: { r: SimResult; runs: number }) {
           {' · '}实际上场参数 Vo {int(r.player.params[0])} / Da {int(r.player.params[1])} / Vi {int(r.player.params[2])}，体力 {r.player.max_stamina}
           {r.player.permils?.length === 3 && <>{' · '}得分倍率 Vo {pct(r.player.permils[0])} / Da {pct(r.player.permils[1])} / Vi {pct(r.player.permils[2])}</>}
         </p>
-        <button type="button" onClick={() => downloadScores(r)} className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] text-ink-2 hover:border-line-strong hover:text-ink">
+        <span className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => downloadScores(r)} className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] text-ink-2 hover:border-line-strong hover:text-ink">
           <Download size={14} aria-hidden />下载分数 CSV
         </button>
+          {onShare && (
+            <button type="button" onClick={onShare} className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] text-ink-2 hover:border-line-strong hover:text-ink">
+              <Share2 size={14} aria-hidden />复制结果分享链接
+            </button>
+          )}
+        </span>
       </div>
     </div>
   )
@@ -282,16 +289,24 @@ function CardTable({ r }: { r: SimResult }) {
   )
 }
 
-/** 最低 / 中位 / 最高三局的出牌：按回合分组，每张打出的卡、这回合属性、打完后的分数、体力、元气 */
+/** 最低 / 中位 / 最高三局的出牌：按回合分组，每张打出的卡、这回合属性、打完后的分数、体力、元气；
+ *  新版模拟包还给每回合的手牌（回合里第一次决定时的手牌，这回合打出的卡高亮） */
 function Logs({ r }: { r: SimResult }) {
   const cat = useCatalog()
   const [which, setWhich] = useState<'min' | 'median' | 'max'>('median')
   const g = r.logs[which]
   const turns = useMemo(() => {
-    const m = new Map<number, typeof g.plays>()
-    for (const p of g?.plays ?? []) m.set(p.turn, [...(m.get(p.turn) ?? []), p])
-    return [...m.entries()]
+    const m = new Map<number, { plays: SimPlay[]; hand?: [string, number][]; played: Map<string, number> }>()
+    const at = (t: number) => m.get(t) ?? m.set(t, { plays: [], played: new Map() }).get(t)!
+    for (const d of g?.hands ?? []) {
+      const x = at(d.turn)
+      if (!x.hand) x.hand = d.hand
+      if (d.play) { const k = `${d.play[0]}:${d.play[1]}`; x.played.set(k, (x.played.get(k) ?? 0) + 1) }
+    }
+    for (const p of g?.plays ?? []) at(p.turn).plays.push(p)
+    return [...m.entries()].sort((a, b) => a[0] - b[0])
   }, [g])
+  const hasHands = !!g?.hands?.length
   const tab = (k: typeof which, label: string, s?: number) => (
     <button type="button" aria-pressed={which === k} onClick={() => setWhich(k)}
       className={cx('min-h-[40px] cursor-pointer rounded-full px-4 text-[13px] font-semibold', which === k ? 'bg-surface text-ink shadow-[inset_0_0_0_1px_var(--color-line)]' : 'text-ink-2 hover:text-ink')}>
@@ -306,29 +321,52 @@ function Logs({ r }: { r: SimResult }) {
       </div>
       {!g ? <p className="text-ink-3">这局没有记录</p> : (
         <ol className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
-          {turns.map(([t, plays]) => (
+          {turns.map(([t, x]) => (
             <li key={t} className="grid grid-cols-[3.2em_1fr] gap-3 px-3 py-2">
-              <span className="flex items-center gap-1.5 text-[12.5px] text-ink-2"><span className="num">{t}</span><AttrChip t={plays[0].ptype} size="xs" /></span>
-              <ul className="space-y-1">
-                {plays.map((p, i) => {
-                  const a = cat?.cards[p.card_id]?.asset
-                  return (
-                    <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px]">
-                      <span className="flex min-w-[12em] flex-1 items-center gap-2">
-                        {a ? <img src={spriteUrl(a)} alt="" width={24} height={24} className="size-6 rounded" /> : <span className="size-6 rounded bg-surface-3" />}
-                        {cardName(cat, p.card_id, p.up)}
-                      </span>
-                      <span className="num text-ink-2">分数 <b className="text-ink">{int(p.score)}</b></span>
-                      <span className="num text-[12px] text-ink-3">体力 {p.stamina} · 元气 {p.block}</span>
-                    </li>
-                  )
-                })}
-              </ul>
+              <span className="flex items-center gap-1.5 text-[12.5px] text-ink-2"><span className="num">{t}</span>{x.plays[0] && <AttrChip t={x.plays[0].ptype} size="xs" />}</span>
+              <div className="min-w-0 space-y-1.5">
+                {x.hand && (
+                  <div className="flex flex-wrap items-center gap-1" aria-label="手牌">
+                    <span className="mr-0.5 text-[11.5px] text-ink-3">手牌</span>
+                    {(() => { const left = new Map(x.played); return x.hand.map(([id, up], i) => {
+                      // 同一张卡在手里有两张、只打了一张时只亮一张
+                      const k = `${id}:${up}`, n = left.get(k) ?? 0
+                      const on = n > 0
+                      if (on) left.set(k, n - 1)
+                      return (
+                        <span key={i} className={cx('rounded-md border px-1.5 py-0.5 text-[11.5px]', on ? 'border-brand bg-brand-tint font-semibold text-brand-ink' : 'border-line text-ink-2')}>
+                          {cardName(cat, id, up)}
+                        </span>
+                      )
+                    }) })()}
+                  </div>
+                )}
+                {x.plays.length === 0 ? <p className="text-[12.5px] text-ink-3">这回合没出牌</p> : (
+                  <ul className="space-y-1">
+                    {x.plays.map((p, i) => {
+                      const a = cat?.cards[p.card_id]?.asset
+                      return (
+                        <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px]">
+                          <span className="flex min-w-[12em] flex-1 items-center gap-2">
+                            {a ? <img src={spriteUrl(a)} alt="" width={24} height={24} className="size-6 rounded" /> : <span className="size-6 rounded bg-surface-3" />}
+                            {cardName(cat, p.card_id, p.up)}
+                          </span>
+                          <span className="num text-ink-2">分数 <b className="text-ink">{int(p.score)}</b></span>
+                          <span className="num text-[12px] text-ink-3">体力 {p.stamina} · 元气 {p.block}</span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
             </li>
           ))}
         </ol>
       )}
-      <p className="mt-2 text-[12px] text-ink-3">模拟器只记打出的卡，不记手牌；没出现的回合是那回合没打牌。</p>
+      <p className="mt-2 text-[12px] text-ink-3">
+        {hasHands ? '手牌是每回合第一次出牌（或结束回合）前的手牌，高亮的是这回合打出的；回合中途抽到再打出的卡只在下面的出牌里。'
+          : '这一版模拟包只记打出的卡，不记手牌；没出现的回合是那回合没打牌。'}
+      </p>
     </div>
   )
 }

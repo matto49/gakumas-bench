@@ -37,6 +37,7 @@ type App struct {
 	contestJobs     map[string]*contestJob
 	contestQueue    []*contestJob
 	contestRunning  *contestJob
+	contestRecent   []contestTiming                                 // 最近跑完的任务的用时（预计时间用，contest.go）
 	contestCmd      func(ctx context.Context, dir string) *exec.Cmd // 测试里换成假的；nil 时跑真的包
 	contestTimeout  time.Duration                                   // 0：120 秒
 	contestQueueMax int                                             // 0：20
