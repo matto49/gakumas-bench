@@ -516,3 +516,30 @@ func TestContestEstimate(t *testing.T) {
 	serve(h, "DELETE", "/api/contest/sims/"+rb.ID)
 	serve(h, "DELETE", "/api/contest/sims/"+ra.ID)
 }
+
+// #5 审查：同一赛季内升级包（contest.json 不变、只换 PACKAGE）也要重读，局数上限跟着包走，不用重启
+func TestContestSeasonsReloadWhenOnlyPackageChanges(t *testing.T) {
+	root := fakeContestRoot(t)
+	v, err := cachedContestSeasons(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.MaxRuns != 2000 {
+		t.Fatalf("rev431 应为 2000：%d", v.MaxRuns)
+	}
+	pkg := filepath.Join(root, "PACKAGE")
+	if err := os.WriteFile(pkg, []byte("3ad8f9b rev474 S56 2026-11-30\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(pkg, later, later); err != nil {
+		t.Fatal(err)
+	}
+	v, err = cachedContestSeasons(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.MaxRuns != 10000 {
+		t.Fatalf("只换 PACKAGE 后应重读成 10000：%d", v.MaxRuns)
+	}
+}

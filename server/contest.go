@@ -167,30 +167,51 @@ func loadContestSeasons(root string) (*contestSeasons, error) {
 	return out, nil
 }
 
-// 赛季表按文件修改时间缓存（换包后自动重读）
+// 赛季表按文件修改时间缓存（换包后自动重读）。键里除了 contest.json，还有 PACKAGE（决定 max_runs）和得分曲线表：
+// 同一赛季内升级包时 contest.json 可能不变，只看它会一直用旧的局数上限 / 曲线，要重启服务才生效（#5 审查）
 var contestSeasonCache struct {
 	sync.Mutex
 	root string
-	mod  time.Time
+	key  string
 	val  *contestSeasons
 }
 
-func cachedContestSeasons(root string) (*contestSeasons, error) {
+// contestSeasonsKey 拼出这几个文件的大小和修改时间；contest.json 读不到时报错，另两个缺了按空处理（老包没有曲线表）
+func contestSeasonsKey(root string) (string, error) {
 	st, err := os.Stat(filepath.Join(root, "GKMSContest", "master", "contest.json"))
+	if err != nil {
+		return "", err
+	}
+	key := fmt.Sprintf("%d:%d", st.Size(), st.ModTime().UnixNano())
+	for _, p := range []string{
+		filepath.Join(root, "PACKAGE"),
+		filepath.Join(root, "GakumasCLI", "ro", "master", "tables", "ProduceExamBattleScoreConfig.jsonl"),
+	} {
+		if st, err := os.Stat(p); err == nil {
+			key += fmt.Sprintf("|%d:%d", st.Size(), st.ModTime().UnixNano())
+		} else {
+			key += "|-"
+		}
+	}
+	return key, nil
+}
+
+func cachedContestSeasons(root string) (*contestSeasons, error) {
+	key, err := contestSeasonsKey(root)
 	if err != nil {
 		return nil, err
 	}
 	c := &contestSeasonCache
 	c.Lock()
 	defer c.Unlock()
-	if c.val != nil && c.root == root && c.mod.Equal(st.ModTime()) {
+	if c.val != nil && c.root == root && c.key == key {
 		return c.val, nil
 	}
 	v, err := loadContestSeasons(root)
 	if err != nil {
 		return nil, err
 	}
-	c.root, c.mod, c.val = root, st.ModTime(), v
+	c.root, c.key, c.val = root, key, v
 	return v, nil
 }
 
