@@ -92,6 +92,7 @@ export type Row = {
   p95_ms: number
   max_ms: number
   ep_think_s: number
+  rescore?: RunInfo['rescore']
   vs_oracle: Ratio | null
   vs_base?: Ratio | null
   groups?: Record<string, Group>
@@ -146,6 +147,8 @@ export type RunInfo = {
   claimed_mode?: string
   claimed_by?: string
   engine: Engine
+  /** 换规则重算（gkbench.rerules）：旧规则下的路线在新裁判上重打；走不通的局后半由补完算法打完 */
+  rescore?: { from_run: string; from_rules?: number; replayed: number; diverged: number; fallback: 'greedy' | 'search' }
   started?: string
   uploaded?: string
   finished?: string

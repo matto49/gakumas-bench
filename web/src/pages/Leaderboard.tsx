@@ -437,8 +437,9 @@ export function Leaderboard() {
                       <span className={r.errors + r.unfinished ? 'font-semibold text-critical' : 'text-ink-3'}>{r.errors + r.unfinished}</span>
                     </td>
                     <td className="num px-3 py-3 text-right text-ink-3">
-                      <Tip tip={`GKMS ${r.engine?.gkms_commit?.slice(0, 8) ?? '?'}，规则版本 ${r.engine?.rules_version ?? '?'}`}>
-                        <span tabIndex={0}>v{r.engine?.rules_version ?? '?'}</span>
+                      <Tip tip={`GKMS ${r.engine?.gkms_commit?.slice(0, 8) ?? '?'}，规则版本 ${r.engine?.rules_version ?? '?'}` +
+                        (r.rescore ? `。由 v${r.rescore.from_rules ?? '?'} 的成绩按原路线重算，${r.rescore.diverged} 局中途走不通、后半由${r.rescore.fallback === 'search' ? '真局面搜索' : '贪心'}补完` : '')}>
+                        <span tabIndex={0}>v{r.engine?.rules_version ?? '?'}{r.rescore && <span className="text-ink-3">·重算</span>}</span>
                       </Tip>
                     </td>
                   </tr>
@@ -454,7 +455,7 @@ export function Leaderboard() {
       <section className="mt-8 grid max-w-[1040px] gap-x-10 gap-y-2.5 text-[12.5px] leading-relaxed text-ink-2 md:grid-cols-2">
         <p><span className="font-semibold text-ink">成对比。</span>比值都是同题同牌序两局的分数比，再取几何平均，不是平均分之比。{kind === 'legacy' && '旧版评测各算法打的牌序不同，只能先按题平均再比。'}</p>
         <p><span className="font-semibold text-ink">上限不排名。</span>理论上限提前知道整局牌序，只当分母。牌序只有服务器知道，托管跑的算法每一步只拿得到画面上看得见的信息。</p>
-        <p><span className="font-semibold text-ink">规则版本。</span>版本不同的成绩不能直接比；引擎更新后，旧成绩可以按新规则重放重算。</p>
+        <p><span className="font-semibold text-ink">规则版本。</span>版本不同的成绩不能直接比；引擎更新后，旧成绩按原路线在新规则下重放重算（标「重算」）。</p>
         <p><span className="font-semibold text-ink">时间。</span>每次运行声明每步预算，超时只记数、不扣分。</p>
       </section>
     </div>

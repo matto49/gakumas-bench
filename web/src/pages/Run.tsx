@@ -110,7 +110,10 @@ export function RunPage() {
         <div><dt className="text-ink-3">算法</dt><dd className="mt-0.5 font-mono text-[12px] text-ink">{r.algo}</dd></div>
         <div className="col-span-2"><dt className="text-ink-3">参数</dt><dd className="mt-0.5 font-mono text-[12px] text-ink">{params.length ? params.map(([k, v]) => `${k}=${v}`).join('  ') : '—'}</dd></div>
         <div><dt className="text-ink-3">预算</dt><dd className="num mt-0.5 text-ink">{r.step_seconds != null ? `每步 ${r.step_seconds} s` : r.seconds != null ? `开局求解 ${r.seconds} s` : r.budget != null ? `${r.budget.toLocaleString()} 步` : '—'}</dd></div>
-        <div><dt className="text-ink-3">引擎</dt><dd className="num mt-0.5 text-ink">规则 v{r.engine?.rules_version ?? '?'} · {shortCommit(r.engine?.gkms_commit)}</dd></div>
+        <div><dt className="text-ink-3">引擎</dt><dd className="num mt-0.5 text-ink">规则 v{r.engine?.rules_version ?? '?'} · {shortCommit(r.engine?.gkms_commit)}
+          {r.rescore && (
+            <Help tip={`由规则 v${r.rescore.from_rules ?? '?'} 的原运行按记下的路线重算：${r.rescore.replayed} 局照原路线打完，${r.rescore.diverged} 局在新规则下中途走不通，从那一步起由${r.rescore.fallback === 'search' ? '真局面搜索' : '贪心'}补完。思考时间沿用原记录。`} />
+          )}</dd></div>
         <div>
           <dt className="text-ink-3">提交（by）</dt>
           <dd className="mt-0.5 text-ink">{r.by ?? '—'} · {when(r.uploaded ?? r.finished ?? r.started)}

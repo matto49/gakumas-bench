@@ -47,6 +47,7 @@ type Row struct {
 	VsBase          *Ratio            `json:"vs_base,omitempty"`
 	Groups          map[string]*Group `json:"groups,omitempty"`
 	Engine          any               `json:"engine"`
+	Rescore         any               `json:"rescore,omitempty"` // 换规则重算的来源（gkbench.rerules），网页在规则列标注
 	Algo            any               `json:"algo"`
 	About           *AlgoDoc          `json:"about,omitempty"`
 	// 评测机（gkbench runner）在固定的一台 Mac 上跑的提交：只有这类运行的耗时互相可比
@@ -190,7 +191,20 @@ func (s *Store) leaderboardUncached(set, base, group, kind, scope string) ([]Row
 	var runs []run
 	var infos []map[string]any
 	var runNames []string
-	for _, info := range s.Runs(set) {
+	all := s.Runs(set)
+	// 换规则重算过的旧运行（gkbench.rerules：新运行的 rescore.from_run 指向它）不再上榜，由重算出的新运行代替
+	superseded := map[string]bool{}
+	for _, info := range all {
+		if rs, ok := info["rescore"].(map[string]any); ok {
+			if from, _ := rs["from_run"].(string); from != "" {
+				superseded[from] = true
+			}
+		}
+	}
+	for _, info := range all {
+		if name, _ := info["run"].(string); superseded[name] {
+			continue
+		}
 		if (info["kind"] == "template") != tmpl {
 			continue
 		}
@@ -258,7 +272,7 @@ func (s *Store) leaderboardUncached(set, base, group, kind, scope string) ([]Row
 	rows := []Row{}
 	for _, r := range runs {
 		row := Row{Privileged: privileged(r.info), BudgetS: r.info["step_seconds"], N: r.count, Problems: len(r.eps),
-			Engine: r.info["engine"], Algo: r.info["algo"], SeedsPerProblem: r.info["seeds_per_problem"]}
+			Engine: r.info["engine"], Rescore: r.info["rescore"], Algo: r.info["algo"], SeedsPerProblem: r.info["seeds_per_problem"]}
 		row.Run, _ = r.info["run"].(string)
 		if len(r.names) > 1 {
 			for i := len(r.names) - 1; i >= 0; i-- {

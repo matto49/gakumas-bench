@@ -17,7 +17,7 @@ import json
 import time
 from pathlib import Path
 
-from . import save
+from . import engine, save
 from .algos.base import Algorithm, Decision
 from .problems import DATA, load_set
 from .runner import read_episodes, run
@@ -37,9 +37,10 @@ ABOUT = {
 KEEP = 8      # 每局留报分最高的几条路线，重打时取裁判算出来最高的那条
 
 
-def collect(set_name, farm_files=(), run_dirs=None, keep=KEEP):
+def collect(set_name, farm_files=(), run_dirs=None, keep=KEEP, all_runs=False):
     """→ {(题模板编号, 牌序下标): [{"score", "route"（动作元组列表）, "src"}…]}，每局留报分最高的 keep 条（高的在前）。
-    留几条是因为搜索时的引擎可能比裁判旧：报分最高的路线在裁判上未必还走得通（2026-11-11 规则 59 改了出牌时触发的体力判定）。"""
+    留几条是因为搜索时的引擎可能比裁判旧：报分最高的路线在裁判上未必还走得通（2026-11-11 规则 59 改了出牌时触发的体力判定）。
+    all_runs=True：候选来自这个题集所有当前规则版本的题模板运行（不只上限运行）；换规则重算过的旧运行跳过。"""
     best = {}
 
     def offer(key, score, route, src):
@@ -63,13 +64,23 @@ def collect(set_name, farm_files=(), run_dirs=None, keep=KEEP):
             offer((r["id"], int(r["idx"])), r["score"], route, f"farm:{Path(f).name}#{r.get('start')}")
     if run_dirs is None:
         run_dirs = []
+        infos = {}
         for d in sorted((DATA / "runs").iterdir()):
             try:
-                info = json.loads((d / "run.json").read_text())
+                infos[d] = json.loads((d / "run.json").read_text())
             except Exception:
                 continue
-            if info.get("set") == set_name and info.get("privileged") and info.get("kind") == "template" \
-                    and info.get("template_seeds") and info.get("finished"):
+        superseded = {(i.get("rescore") or {}).get("from_run") for i in infos.values()}
+        rules = int(engine.provenance()["rules_version"]) if all_runs else None
+        for d, info in infos.items():
+            if info.get("set") != set_name or info.get("kind") != "template" or not info.get("template_seeds") \
+                    or not info.get("finished") or info.get("run") in superseded:
+                continue
+            if all_runs:
+                # 所有算法（看画面、看牌序、上限）在当前规则下打出来的路线都算候选：分母取其中最高的，比值不超过 100%
+                if (info.get("engine") or {}).get("rules_version") == rules:
+                    run_dirs.append(d)
+            elif info.get("privileged"):
                 run_dirs.append(d)
     for d in run_dirs:
         for e in read_episodes(d):
@@ -155,11 +166,12 @@ def main(argv=None):
     ap.add_argument("--only", default=None)
     ap.add_argument("--seeds", default=None, help="只打这些牌序下标，逗号分隔（调试用）")
     ap.add_argument("--label", default="best-known")
+    ap.add_argument("--all-runs", action="store_true", help="候选路线取所有当前规则版本的运行（换规则后重建上限用）")
     a = ap.parse_args(argv)
     farm = [str(Path(f).expanduser().resolve()) for f in a.farm]     # 引擎会切换当前目录，先转成绝对路径
     only = a.only.split(",") if a.only else None
     idx = [int(x) for x in a.seeds.split(",")] if a.seeds else None
-    best = collect(a.set, farm)
+    best = collect(a.set, farm, all_runs=a.all_runs)
     routes, missing, src = {}, [], {}
     for p, rows in load_set(a.set, only, template=True):
         for row in rows:
