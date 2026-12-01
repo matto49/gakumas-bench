@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { spriteUrl, useCatalog } from '../lib/catalog'
-import { DIM_HELP, DIM_LABEL, supportThumbUrl, wan, type Battle, type Pair, type TierBoard, type TierCard } from '../lib/tiers'
+import { DIM_HELP, DIM_LABEL, isV2, supportThumbUrl, wan, type Battle, type Dim, type Pair, type TierCard, type TierCardV2 } from '../lib/tiers'
 import { cx, ErrorState, Help, IdolThumb, Skeleton, Tip } from '../components/ui'
 import { CardDetail, CardImage, Meta, RarityTag } from '../components/CardDetail'
 import { ItemDetail } from '../components/ItemDetail'
@@ -12,10 +12,11 @@ import { CardScene, CustomPriority } from '../components/CustomStats'
 import { useApi } from '../lib/hooks'
 import type { GuideInsights } from '../lib/guides'
 import { Bi, SourceLine, TierBadge, TierMissing, useTierBoard, useTierNames } from './Tiers'
+import { TierCardV2View } from './TierCardV2'
 
 /** 强度榜的单卡页：一张偶像卡在这张榜里的六维、推荐牌组、常用搭配、分数分布和实际成绩。版式参考原视频的单卡页 */
 
-function Panel({ title, sub, help, children, className }: { title: ReactNode; sub?: ReactNode; help?: ReactNode; children: ReactNode; className?: string }) {
+export function Panel({ title, sub, help, children, className }: { title: ReactNode; sub?: ReactNode; help?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cx('rounded-xl border border-line bg-surface p-4', className)}>
       <h2 className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -27,7 +28,7 @@ function Panel({ title, sub, help, children, className }: { title: ReactNode; su
   )
 }
 
-function Stat({ label, value, sub }: { label: ReactNode; value: ReactNode; sub?: ReactNode }) {
+export function Stat({ label, value, sub }: { label: ReactNode; value: ReactNode; sub?: ReactNode }) {
   return (
     <div className="min-w-0">
       <p className="text-[11.5px] text-ink-3">{label}</p>
@@ -36,7 +37,7 @@ function Stat({ label, value, sub }: { label: ReactNode; value: ReactNode; sub?:
   )
 }
 
-function Bar({ v, max = 1, tone = 'bg-da' }: { v: number; max?: number; tone?: string }) {
+export function Bar({ v, max = 1, tone = 'bg-da' }: { v: number; max?: number; tone?: string }) {
   return (
     <span className="block h-[6px] overflow-hidden rounded-full bg-surface-3">
       <i className={cx('block h-full rounded-full', tone)} style={{ width: `${Math.max(0, Math.min(100, (100 * v) / max))}%` }} />
@@ -45,7 +46,7 @@ function Bar({ v, max = 1, tone = 'bg-da' }: { v: number; max?: number; tone?: s
 }
 
 /** 六边形雷达：每维 0–100 */
-function Radar({ c, board }: { c: TierCard; board: TierBoard }) {
+export function Radar({ c, board }: { c: { score: Record<Dim, number> }; board: { dims: Dim[] } }) {
   const W = 300, H = 284, cx0 = W / 2, cy0 = H / 2, R = 88
   const n = board.dims.length
   const pt = (i: number, f: number) => {
@@ -74,33 +75,39 @@ function Radar({ c, board }: { c: TierCard; board: TierBoard }) {
 }
 
 /** 前战 / 后战分布：最优饮料（深）和自带饮料（浅）两组柱子叠在一起 */
-function Hist({ b }: { b: Battle }) {
+export function Hist({ b, labels = ['最优饮料', '自带饮料'], stats = true, mark }: { b: Battle; labels?: [string, string]; stats?: boolean; mark?: number }) {
   if (!b.hist) return null
-  const { edges, best, own } = b.hist
-  const top = Math.max(...best, ...own, 1)
+  // 两组样本数可能差很多（v2：玩家牌组 1,600 局、最好牌组 80 局），各自按占比画
+  const norm = (xs: number[]) => { const t = xs.reduce((a, v) => a + v, 0) || 1; return xs.map((v) => v / t) }
+  const { edges } = b.hist
+  const best = norm(b.hist.best), own = norm(b.hist.own)
+  const top = Math.max(...best, ...own, 1e-9)
   const W = 400, H = 110, n = best.length, bw = W / n
+  const lo = edges[0], hi = edges[edges.length - 1]
+  const mx = mark != null && mark > lo && mark < hi ? (W * (mark - lo)) / (hi - lo) : null
   return (
     <div>
       <svg viewBox={`0 0 ${W} ${H + 18}`} className="w-full" role="img" aria-label={`${b.label}分布`}>
         {own.map((v, i) => <rect key={`o${i}`} x={i * bw + 1} y={H - (H * v) / top} width={bw - 2} height={(H * v) / top} rx={2} fill="var(--color-line-strong)" />)}
         {best.map((v, i) => <rect key={`b${i}`} x={i * bw + bw * 0.25} y={H - (H * v) / top} width={bw * 0.5} height={(H * v) / top} rx={2} fill="var(--color-da)" opacity={0.85} />)}
         <line x1={0} x2={W} y1={H} y2={H} stroke="var(--color-line-strong)" />
+        {mx != null && <><line x1={mx} x2={mx} y1={0} y2={H} stroke="var(--color-ink-3)" strokeDasharray="3 3" /><text x={mx + 3} y={10} className="fill-ink-3 text-[10.5px]">打满</text></>}
         {[0, Math.floor(n / 2), n].map((i) => (
           <text key={i} x={Math.min(W - 2, Math.max(2, i * bw))} y={H + 14} textAnchor={i === 0 ? 'start' : i === n ? 'end' : 'middle'} className="fill-ink-3 text-[10.5px]">{wan(edges[Math.min(i, edges.length - 1)])}</text>
         ))}
       </svg>
       <div className="mt-1 flex gap-4 text-[11.5px] text-ink-3">
-        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-da" />最优饮料</span>
-        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-line-strong" />自带饮料</span>
+        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-da" />{labels[0]}</span>
+        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-line-strong" />{labels[1]}</span>
       </div>
-      <div className="mt-2 grid grid-cols-3 gap-2">
+      {stats && <div className="mt-2 grid grid-cols-3 gap-2">
         <Stat label="中位" value={wan(b.best.p50)} sub={`对 ${wan(b.own.p50)}`} />
         <Stat label="P10" value={wan(b.best.p10)} sub={`对 ${wan(b.own.p10)}`} />
         <Stat label="P90" value={wan(b.best.p90)} sub={`对 ${wan(b.own.p90)}`} />
         {b.gain != null && <Stat label="最优饮料增益" value={`+${(b.gain * 100).toFixed(1)}%`} />}
         {b.play && <Stat label={<Tip tip="思考量降到约十二分之一的快速搜索，保留了多少分"><span tabIndex={0}>快搜保留</span></Tip>} value={`${(b.play.keeps * 100).toFixed(1)}%`} />}
         {b.templates != null && <Stat label="模板" value={`${b.templates} 个`} />}
-      </div>
+      </div>}
     </div>
   )
 }
@@ -136,7 +143,7 @@ function Dumbbells({ c }: { c: TierCard }) {
   )
 }
 
-function CardChip({ id, name, customized, onOpen, size = 44, children }: { id: string; name: Pair; customized: boolean; onOpen: (id: string) => void; size?: number; children?: ReactNode }) {
+export function CardChip({ id, name, customized, onOpen, size = 44, children }: { id: string; name: Pair; customized: boolean; onOpen: (id: string) => void; size?: number; children?: ReactNode }) {
   const cat = useCatalog()
   const c = cat?.cards[id]
   return (
@@ -150,7 +157,7 @@ function CardChip({ id, name, customized, onOpen, size = 44, children }: { id: s
   )
 }
 
-function Thing({ asset, size = 36 }: { asset?: string; size?: number }) {
+export function Thing({ asset, size = 36 }: { asset?: string; size?: number }) {
   return (
     <span className="shrink-0 overflow-hidden rounded-md bg-surface-2 ring-1 ring-line" style={{ width: size, height: size }}>
       {asset && <img src={spriteUrl(asset)} alt="" width={size} height={size} loading="lazy" className="size-full object-contain" />}
@@ -169,8 +176,10 @@ export function TierCardPage() {
   const insights = useApi<GuideInsights>('api/guides/insights-hif')
   if (error) return <ErrorState error={error} onRetry={reload} />
   if (!board) return <div className="space-y-3"><Skeleton className="h-24" /><Skeleton className="h-64" /></div>
-  const c = board.cards.find((x) => x.id === cardId)
-  if (!c) return <TierMissing />
+  const found = (board.cards as (TierCard | TierCardV2)[]).find((x) => x.id === cardId)
+  if (!found) return <TierMissing />
+  if (isV2(board)) return <TierCardV2View board={board} c={found as TierCardV2} />
+  const c = found as TierCard
   const l = names.idol(c)
   const idol = cat?.idols[c.id]
   const u = c.usage

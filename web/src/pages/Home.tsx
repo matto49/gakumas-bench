@@ -4,6 +4,7 @@ import type { SetInfo } from '../lib/api'
 import type { SiteHome, SiteNow, SiteUpdates } from '../lib/site'
 import { DataDate, DataTiles, GuideTitle, HomeTierBoard, ModeEntries, MoreLink, NowSection, ToolTiles, UpdateList } from '../components/HomeGuide'
 import { useTierBoard } from './Tiers'
+import type { TierBoard } from '../lib/tiers'
 import { HomeHero } from '../components/HomeHero'
 import { HomeBackdrop } from '../components/HomeBackdrop'
 
@@ -15,6 +16,8 @@ export function Home() {
   const now = useApi<SiteNow>('api/site/now')
   const updates = useApi<SiteUpdates>('api/site/updates')
   const tiers = useTierBoard(undefined)
+  // 首页固定展示缺省榜（v1 格式）
+  const homeBoard = tiers.data as TierBoard | null
   return (
     <div>
       <HomeHero home={home.data} />
@@ -41,12 +44,12 @@ export function Home() {
           >
             角色强度榜
           </GuideTitle>
-          <HomeTierBoard board={tiers.data} only={['S', 'A']} />
+          <HomeTierBoard board={homeBoard} only={['S', 'A']} />
         </section>
 
         <section className="mb-12">
           <GuideTitle sub="每个培育模式现在有什么。打法指南还在写。">按模式</GuideTitle>
-          <ModeEntries sets={sets.data} board={tiers.data} />
+          <ModeEntries sets={sets.data} board={homeBoard} />
         </section>
 
         <section className="mb-12">

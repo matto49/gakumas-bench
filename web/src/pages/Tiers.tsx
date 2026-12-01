@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { ArrowDown, ArrowUp, ChevronLeft, ExternalLink } from 'lucide-react'
 import { useApi } from '../lib/hooks'
 import { cardName, idolName, useCatalog, useLang, useTerms } from '../lib/catalog'
-import { DEFAULT_BOARD, DIM_HELP, DIM_LABEL, mayCross, pairOf, splitIdol, tierLine, TIER_STYLE, type Dim, type Pair, type Tier, type TierBoard, type TierCard } from '../lib/tiers'
+import { DEFAULT_BOARD, DIM_LABEL, dimHelp, isV2, mayCross, pairOf, pct, splitIdol, styleOf, STYLE_ORDER, tierLine, tierRule, TIER_STYLE, type Dim, type Pair, type Tier, type TierBoard, type TierBoardV2, type TierCard, type TierCardV2, type TierIndex } from '../lib/tiers'
 import { cx, Empty, ErrorState, Help, IdolThumb, PageHeader, SectionTitle, Skeleton } from '../components/ui'
 import { useTierVotes, VoteChip } from '../components/TierVote'
 import type { TierVoteSummary } from '../lib/tiers'
@@ -11,17 +11,27 @@ import type { TierVoteSummary } from '../lib/tiers'
 /** 强度榜：一张榜按 S～D 分档，每张卡点进单卡页（TierCardPage）。数据见 lib/tiers.ts */
 
 export function useTierBoard(id: string | undefined) {
-  return useApi<TierBoard>(`api/tiers/${id ?? DEFAULT_BOARD}`)
+  return useApi<TierBoard | TierBoardV2>(`api/tiers/${id ?? DEFAULT_BOARD}`)
 }
 
+/** 榜单目录（api/tiers/index），按流派固定顺序排 */
+export function useTierIndex() {
+  const r = useApi<TierIndex>('api/tiers/index')
+  const boards = useMemo(() => [...(r.data?.boards ?? [])].sort((a, b) => STYLE_ORDER.indexOf(styleOf(a.class)) - STYLE_ORDER.indexOf(styleOf(b.class))), [r.data])
+  return { ...r, boards }
+}
+
+type AnyCard = TierCard | TierCardV2
+type AnyBoard = TierBoard | TierBoardV2
+
 /** 榜上各种名字：主名跟着「日 / 中」开关，另一种语言做对照（board.names）；榜里没有的退回目录或原始名 */
-export function useTierNames(board: TierBoard | null) {
+export function useTierNames(board: AnyBoard | null) {
   const { lang } = useLang()
   const cat = useCatalog()
   const terms = useTerms()
   const n = board?.names
   return {
-    idol(c: TierCard) {
+    idol(c: AnyCard) {
       const p = pairOf(n?.idols[c.id], lang, idolName(cat, c.id) === c.id ? `【${c.name}】${c.character}` : idolName(cat, c.id))
       const m = splitIdol(p.main)
       const s = p.sub ? splitIdol(p.sub) : undefined
@@ -34,8 +44,8 @@ export function useTierNames(board: TierBoard | null) {
     item: (id: string) => pairOf(n?.items[id], lang, cat?.items[id]?.name ?? id),
     drink: (id: string) => pairOf(n?.drinks[id], lang, cat?.drinks[id]?.name ?? id),
     support: (id: string) => pairOf(n?.supports[id] ?? { ja: board?.supports[id]?.name, zh: board?.supports[id]?.zh ?? undefined }, lang, id),
-    plan: (c: TierCard) => { const k = cat?.idols[c.id]?.plan; return (k && terms.plan[k]) || c.plan_label },
-    style: (c: TierCard) => { const k = cat?.idols[c.id]?.style; return (k && terms.style[k]) || c.style_label },
+    plan: (c: AnyCard) => { const k = cat?.idols[c.id]?.plan; return (k && terms.plan[k]) || c.plan_label },
+    style: (c: AnyCard) => { const k = cat?.idols[c.id]?.style; return (k && terms.style[k]) || c.style_label },
   }
 }
 
@@ -54,7 +64,7 @@ export function TierBadge({ t, size = 'md' }: { t: Tier; size?: 'sm' | 'md' | 'l
   return <span className={cx('disp inline-grid shrink-0 place-items-center leading-none', s, TIER_STYLE[t])}>{t}</span>
 }
 
-function DimBars({ c, dims }: { c: TierCard; dims: Dim[] }) {
+function DimBars({ c, dims }: { c: AnyCard; dims: Dim[] }) {
   return (
     <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-1">
       {dims.map((d) => (
@@ -70,11 +80,11 @@ function DimBars({ c, dims }: { c: TierCard; dims: Dim[] }) {
   )
 }
 
-function RankDot({ c }: { c: TierCard }) {
+function RankDot({ c, board }: { c: AnyCard; board: AnyBoard }) {
   return (
     <span className="relative">
       <span className="disp grid size-6 place-items-center rounded-full bg-ink text-[13px] leading-none text-white">{c.rank}</span>
-      {mayCross(c) && (
+      {mayCross(c, board) && (
         <span title="换一批编成重算时可能跨档" className="absolute -top-0.5 -right-1 size-2.5 rounded-full border-2 border-ink-3 bg-surface" />
       )}
     </span>
@@ -82,7 +92,7 @@ function RankDot({ c }: { c: TierCard }) {
 }
 
 /** S、A 档：大卡，带六维条 */
-function BigCard({ c, board, vote, comments }: { c: TierCard; board: TierBoard; vote?: TierVoteSummary; comments?: number }) {
+function BigCard({ c, board, vote, comments }: { c: AnyCard; board: AnyBoard; vote?: TierVoteSummary; comments?: number }) {
   const label = useTierNames(board).idol(c)
   return (
     <Link
@@ -91,7 +101,7 @@ function BigCard({ c, board, vote, comments }: { c: TierCard; board: TierBoard; 
     >
       <div className="relative shrink-0">
         <IdolThumb id={c.id} size={72} title={false} />
-        <span className="absolute -top-2 -left-2"><RankDot c={c} /></span>
+        <span className="absolute -top-2 -left-2"><RankDot c={c} board={board} /></span>
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[12px] text-ink-3">{label.character}</p>
@@ -99,7 +109,7 @@ function BigCard({ c, board, vote, comments }: { c: TierCard; board: TierBoard; 
         {label.nameSub && <p className="-mt-0.5 truncate text-[11.5px] text-ink-3">{label.nameSub}</p>}
         <p className="mt-0.5 flex items-baseline gap-2">
           <span className="disp text-[30px] leading-none text-ink">{c.total.toFixed(1)}</span>
-          <span className="text-[11.5px] text-ink-3">{mayCross(c) ? '可能跨档' : `区间 ${c.rank_interval[0]}–${c.rank_interval[1]}`}</span>
+          <span className="text-[11.5px] text-ink-3">{mayCross(c, board) ? '可能跨档' : `区间 ${c.rank_interval[0]}–${c.rank_interval[1]}`}</span>
         </p>
         <VoteChip s={vote} comments={comments} className="mt-1" />
       </div>
@@ -109,7 +119,7 @@ function BigCard({ c, board, vote, comments }: { c: TierCard; board: TierBoard; 
 }
 
 /** B 档以下：小格 */
-function SmallCard({ c, board, vote, comments }: { c: TierCard; board: TierBoard; vote?: TierVoteSummary; comments?: number }) {
+function SmallCard({ c, board, vote, comments }: { c: AnyCard; board: AnyBoard; vote?: TierVoteSummary; comments?: number }) {
   const label = useTierNames(board).idol(c)
   return (
     <Link
@@ -119,7 +129,7 @@ function SmallCard({ c, board, vote, comments }: { c: TierCard; board: TierBoard
     >
       <span className="relative">
         <IdolThumb id={c.id} size={64} title={false} />
-        <span className="absolute -top-2 -left-2"><RankDot c={c} /></span>
+        <span className="absolute -top-2 -left-2"><RankDot c={c} board={board} /></span>
       </span>
       <span className="disp mt-1.5 text-[20px] leading-none text-ink">{c.total.toFixed(1)}</span>
       <span className="mt-1 w-full truncate text-[11.5px] text-ink-2">{label.character}</span>
@@ -129,11 +139,12 @@ function SmallCard({ c, board, vote, comments }: { c: TierCard; board: TierBoard
   )
 }
 
-function SortTable({ board }: { board: TierBoard }) {
+function SortTable({ board }: { board: AnyBoard }) {
   const names = useTierNames(board)
-  const [sort, setSort] = useState<{ k: 'total' | Dim | 'real'; desc: boolean }>({ k: 'total', desc: true })
-  const val = (c: TierCard) => (sort.k === 'total' ? c.total : sort.k === 'real' ? c.real.median : c.score[sort.k])
-  const rows = useMemo(() => [...board.cards].sort((a, b) => (sort.desc ? val(b) - val(a) : val(a) - val(b))), [board, sort])
+  const v2 = isV2(board)
+  const [sort, setSort] = useState<{ k: 'total' | Dim | 'real' | 'reach'; desc: boolean }>({ k: 'total', desc: true })
+  const val = (c: AnyCard) => (sort.k === 'total' ? c.total : sort.k === 'real' ? c.real.median : sort.k === 'reach' ? ('reach' in c ? c.reach.best.both : 0) : c.score[sort.k])
+  const rows = useMemo(() => [...(board.cards as AnyCard[])].sort((a, b) => (sort.desc ? val(b) - val(a) : val(a) - val(b))), [board, sort])
   const head = (k: typeof sort.k, text: string) => (
     <th key={k} className="px-2 py-2 text-right font-semibold">
       <button type="button" onClick={() => setSort((s) => ({ k, desc: s.k === k ? !s.desc : true }))} className="inline-flex cursor-pointer items-center gap-0.5 hover:text-ink">
@@ -144,13 +155,14 @@ function SortTable({ board }: { board: TierBoard }) {
   )
   return (
     <div className="overflow-x-auto rounded-xl border border-line">
-      <table className="w-full min-w-[760px] text-[13px]">
+      <table className={cx('w-full text-[13px]', v2 ? 'min-w-[860px]' : 'min-w-[760px]')}>
         <thead className="bg-surface-2 text-[12px] text-ink-3">
           <tr>
             <th className="px-2 py-2 text-left font-semibold">名次</th>
             <th className="px-2 py-2 text-left font-semibold">偶像卡</th>
             {head('total', '总分')}
             {board.dims.map((d) => head(d, DIM_LABEL[d]))}
+            {v2 && head('reach', '最好牌组打满')}
             {head('real', '实录中位')}
           </tr>
         </thead>
@@ -168,6 +180,7 @@ function SortTable({ board }: { board: TierBoard }) {
                 </td>
                 <td className="num px-2 py-1.5 text-right font-semibold">{c.total.toFixed(1)}</td>
                 {board.dims.map((d) => <td key={d} className="num px-2 py-1.5 text-right text-ink-2">{c.score[d].toFixed(1)}</td>)}
+                {'reach' in c && <td className="num px-2 py-1.5 text-right text-ink-2">{pct(c.reach.best.both)}</td>}
                 <td className="num px-2 py-1.5 text-right text-ink-2">{Math.round(c.real.median / 10000).toLocaleString()} 万</td>
               </tr>
             )
@@ -178,19 +191,19 @@ function SortTable({ board }: { board: TierBoard }) {
   )
 }
 
-export function DimsExplain({ board }: { board: TierBoard }) {
+export function DimsExplain({ board }: { board: AnyBoard }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {board.dims.map((d) => {
-        const xs = board.cards.map((c) => c.score[d])
+        const xs = (board.cards as AnyCard[]).map((c) => c.score[d])
         return (
           <div key={d} className="rounded-xl border border-line p-3">
             <p className="flex items-baseline justify-between">
               <span className="font-bold text-ink">{DIM_LABEL[d]}</span>
               <span className="num text-[12px] text-ink-3">权重 {Math.round(board.weights[d] * 100)}%</span>
             </p>
-            <p className="mt-1 text-[13px] text-ink">{DIM_HELP[d][0]}</p>
-            <p className="mt-1 text-[12px] text-ink-3">{DIM_HELP[d][1]}</p>
+            <p className="mt-1 text-[13px] text-ink">{dimHelp(board, d)[0]}</p>
+            <p className="mt-1 text-[12px] text-ink-3">{dimHelp(board, d)[1]}</p>
             <p className="num mt-1.5 text-[12px] text-ink-3">{board.cards.length} 张卡的范围 {Math.min(...xs).toFixed(1)} – {Math.max(...xs).toFixed(1)}</p>
           </div>
         )
@@ -199,7 +212,7 @@ export function DimsExplain({ board }: { board: TierBoard }) {
   )
 }
 
-export function SourceLine({ board }: { board: TierBoard }) {
+export function SourceLine({ board }: { board: AnyBoard }) {
   const s = board.source
   return (
     <p className="text-[12.5px] text-ink-3">
@@ -207,30 +220,49 @@ export function SourceLine({ board }: { board: TierBoard }) {
       {s.video && (
         <> · <a href={s.video} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-brand-ink hover:underline">原视频<ExternalLink className="size-3" /></a></>
       )}
-      {s.date && <> · 导入于 {s.date}</>}
+      {s.date && <> · {isV2(board) ? '计算于' : '导入于'} {s.date}</>}
     </p>
   )
 }
 
-export function Tiers() {
-  const { board: id } = useParams()
+/** 流派切换：目录里有几张榜就几个 */
+function BoardTabs({ current }: { current?: string }) {
+  const { boards } = useTierIndex()
+  if (boards.length < 2) return null
+  return (
+    <nav aria-label="流派" className="flex flex-wrap gap-1.5">
+      {boards.map((b) => (
+        <Link key={b.id} to={`/tiers/${b.id}`} aria-current={b.id === current ? 'page' : undefined}
+          className={cx('rounded-full border px-3 py-1 text-[13px] transition-colors duration-150', b.id === current ? 'border-ink bg-ink text-white' : 'border-line text-ink-2 hover:border-line-strong hover:text-ink')}>
+          {b.class.replace(/\s*·\s*/, ' · ')}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+export function Tiers({ fallback }: { fallback?: string } = {}) {
+  const { board: param } = useParams()
+  const id = param ?? fallback
   const { data: board, error, reload } = useTierBoard(id)
   if (error) return <ErrorState error={error} onRetry={reload} />
   if (!board) return <div className="space-y-3"><Skeleton className="h-10 w-80" /><Skeleton className="h-48" /><Skeleton className="h-48" /></div>
   return <TiersBoard board={board} />
 }
 
-function TiersBoard({ board }: { board: TierBoard }) {
+function TiersBoard({ board }: { board: AnyBoard }) {
   const names = useTierNames(board)
   const klass = board.cards.length ? `${names.plan(board.cards[0])} · ${names.style(board.cards[0])}` : board.class
-  const tiers = (['S', 'A', 'B', 'C', 'D'] as Tier[]).map((t) => ({ t, cards: board.cards.filter((c) => c.tier === t) })).filter((x) => x.cards.length)
+  const all = board.cards as AnyCard[]
+  const tiers = (['S', 'A', 'B', 'C', 'D'] as Tier[]).map((t) => ({ t, cards: all.filter((c) => c.tier === t) })).filter((x) => x.cards.length)
   const voteData = useTierVotes(board.id).data
   const votes = voteData?.cards
   return (
     <div className="space-y-8">
+      <BoardTabs current={board.id} />
       <PageHeader
         title={board.title}
-        sub={<>{klass} · {board.cards.length} 张偶像卡 · 六维总分 · 收集的对局 {board.counts.records.toLocaleString()} 份 · 模拟 {Math.round((board.counts.games + board.counts.sim_games) / 10000).toLocaleString()} 万局</>}
+        sub={<>{klass} · {board.cards.length} 张偶像卡 · 六维总分 · 收集的对局 {board.counts.records.toLocaleString()} 份 · 模拟 {Math.round((board.counts.games + board.counts.sim_games) / 10000).toLocaleString()} 万局{isV2(board) && <> · 实战、上限按 H.I.F 评价分计</>}</>}
         right={<SourceLine board={board} />}
       />
       <div className="space-y-3">
@@ -246,11 +278,13 @@ function TiersBoard({ board }: { board: TierBoard }) {
             </div>
           </section>
         ))}
-        <p className="text-[12px] text-ink-3">档位 = 六维总分 ÷ 第一名 · 黑底数字是名次 · 右上角空心圆点：换一批编成重算时可能跨档 · 「玩家 A」是登录玩家投出的评级，旁边气泡是评论数（点进单卡页评级、写评论，满 5 票才给档位）· 只代表 {board.scenario}，其他模式不适用</p>
+        <p className="text-[12px] text-ink-3">{tierRule(board)} · 黑底数字是名次 · 右上角空心圆点：换一批编成重算时可能跨档 · 「玩家 A」是登录玩家投出的评级，旁边气泡是评论数（点进单卡页评级、写评论，满 5 票才给档位）· 只代表 {board.scenario}，其他模式不适用</p>
       </div>
 
       <section>
-        <SectionTitle right={<Help tip="六维总分 = 各维得分 × 权重，满分 100。本戦总分 = 前战 × 1.2 + 后战；模拟成绩来自同一套打法，各卡之间可比。" />}>六个维度怎么算</SectionTitle>
+        <SectionTitle right={<Help tip={isV2(board)
+          ? `六维总分 = 各维得分 × 权重，满分 100。实战、上限按 H.I.F 评价分计：前战到 ${(board.eval?.full[0] ?? 1400000) / 10000} 万、后战到 ${(board.eval?.full[1] ?? 2400000) / 10000} 万以内按游戏的评价公式，越接近这条线每分换得越少；超过以后游戏里不再加分，本榜仍按每 1 万分 ${board.eval?.tail_per_10k ?? 2} 点计入。评价公式取自 gakumas-tools（社区反推），经 11,561 份排行榜记录核对与游戏一致。`
+          : '六维总分 = 各维得分 × 权重，满分 100。本戦总分 = 前战 × 1.2 + 后战；模拟成绩来自同一套打法，各卡之间可比。'} />}>六个维度怎么算</SectionTitle>
         <DimsExplain board={board} />
       </section>
 
@@ -262,9 +296,11 @@ function TiersBoard({ board }: { board: TierBoard }) {
   )
 }
 
-/** /tiers：现在只有一张榜，直接显示它 */
+/** /tiers：显示目录里流派顺序的第一张榜（目录读不到时退回缺省榜） */
 export function TiersIndex() {
-  return <Tiers />
+  const { boards, error } = useTierIndex()
+  if (!boards.length && !error) return <div className="space-y-3"><Skeleton className="h-10 w-80" /><Skeleton className="h-48" /></div>
+  return <Tiers fallback={boards[0]?.id ?? DEFAULT_BOARD} />
 }
 
 export function TierMissing() {

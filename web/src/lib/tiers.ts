@@ -60,8 +60,24 @@ export type TierCard = {
   } | null
 }
 
+/** v2（本站自跑，gkbench.tierboard.v2）：实战 / 上限按 H.I.F 评价分；没有 deck_value 模型 */
+export type Reach = { both: number; mid1: number; final: number }
+export type BattleV2 = { label: string; best_drinks?: string[]; own: Quant; best: Quant; hist: { edges: number[]; own: number[]; best: number[] }; templates: number }
+export type TierCardV2 = Omit<TierCard, 'deck' | 'key_cards' | 'battles' | 'records' | 'usage' | 'model' | 'sim' | 'confident' | 'real'> & {
+  z: number
+  may_cross: boolean
+  sim: { templates: number; human: number }
+  real: { n: number; median: number; max: number; eval_mean: number; score_first: number | null; score_median: number | null }
+  reach: { own: Reach; best: Reach }
+  key_cards: { top: { id: string; retention: number }[]; bottom: [] }
+  key2: { ids: string[]; retention: number }
+  deck: { rows: { id: string; upgrade: number; in_best: number; copies_best: number; adoption: number }[] }
+  battles: { mid1: BattleV2; final: BattleV2; total: BattleV2 }
+  usage: { n: number; supports: { id: string; share: number }[]; items: { id: string; share: number }[]; params: Record<'vocal' | 'dance' | 'visual', Stat>; stamina: number; deck_size: [number, number] }
+}
+
 export type TierBoard = {
-  format: 'gkbench.tierboard.v1'
+  format: 'gkbench.tierboard.v1' | 'gkbench.tierboard.v2'
   id: string
   title: string
   scenario: string
@@ -75,12 +91,23 @@ export type TierBoard = {
   supports: Record<string, { name: string; zh?: string | null; asset?: string; rarity?: string }>
   names?: TierNames
   cards: TierCard[]
+  /** v2：以本流派平均分为中心划档（总分的 z 值过 lines 依次为 S / A / B / C，其余 D）；cross：重采样留档比例低于它算可能跨档 */
+  tiering?: { kind: 'z'; lines: number[]; mean: number; sd: number; cross: number }
+  /** v2：评价分口径（打满线、超过后每 1 万分记几点） */
+  eval?: { full: [number, number]; tail_per_10k: number }
+  dim_help?: Partial<Record<Dim, [string, string]>>
 }
+export type TierBoardV2 = Omit<TierBoard, 'cards'> & { format: 'gkbench.tierboard.v2'; cards: TierCardV2[]; tiering: NonNullable<TierBoard['tiering']> }
+export const isV2 = (b: TierBoard | TierBoardV2): b is TierBoardV2 => b.format === 'gkbench.tierboard.v2'
 
-export type TierIndex = { boards: { id: string; title: string; scenario: string; class: string; source: TierBoard['source']; cards: number; top: string[] }[] }
+export type TierIndex = { boards: { id: string; title: string; scenario: string; class: string; source: TierBoard['source']; cards: number; top: string[]; format?: TierBoard['format'] }[] }
 
-/** 现在只有一张榜；以后按模式、流派加榜时改成读 index */
+/** index 读不到时的缺省榜 */
 export const DEFAULT_BOARD = 'hif-koinsho-202611'
+
+/** 流派的固定顺序（榜单切换按这个排）：感性 好调 / 集中，理性 好印象 / 干劲，非凡 强气 / 全力 */
+export const STYLE_ORDER = ['好调', '集中', '好印象', '干劲', '强气', '全力']
+export const styleOf = (klass: string) => STYLE_ORDER.find((x) => klass.includes(x)) ?? klass
 
 export const DIM_LABEL: Record<Dim, string> = {
   ceiling: '上限',
@@ -109,14 +136,34 @@ export const TIER_STYLE: Record<Tier, string> = {
   D: 'bg-[oklch(0.58_0.02_260)] text-white',
 }
 
-/** 档位线：第一名的 95 / 85 / 75 / 65% */
-export function tierLine(board: TierBoard, t: Tier) {
+/** 档位线。v1：第一名的 95 / 85 / 75 / 65%；v2：本流派平均分 ± 几个标准差 */
+export function tierLine(board: TierBoard | TierBoardV2, t: Tier) {
   const i = ['S', 'A', 'B', 'C'].indexOf(t)
+  if (board.tiering) {
+    const { lines, mean, sd } = board.tiering
+    const fmt = (z: number) => (mean + z * sd).toFixed(1)
+    return i < 0 ? `< ${fmt(lines[lines.length - 1])}` : `≥ ${fmt(lines[i])}`
+  }
   return i < 0 ? `< ${Math.round(board.tier_bars[board.tier_bars.length - 1] * 100)}%` : `≥ ${Math.round(board.tier_bars[i] * 100)}%`
 }
 
-/** 换一批编成重采样时，落在本档的比例不到 95%：可能跨档 */
-export const mayCross = (c: TierCard) => (c.tier_share[c.tier] ?? 0) < 0.95
+/** 档位规则的一句话说明 */
+export function tierRule(board: TierBoard | TierBoardV2) {
+  if (board.tiering) {
+    const { mean, sd } = board.tiering
+    return `档位以本流派所有卡的平均分（${mean.toFixed(1)}）为中心：高出 1.5 个标准差（σ = ${sd.toFixed(1)}）为 S，高出 0.5σ 为 A，±0.5σ 以内为 B，低 0.5～1σ 为 C，再低为 D`
+  }
+  return '档位 = 六维总分 ÷ 第一名'
+}
+
+/** 重采样时落在本档的比例不够：可能跨档。v1 按 95%，v2 按榜里给的线（70%） */
+export const mayCross = (c: TierCard | TierCardV2, board?: TierBoard | TierBoardV2) =>
+  'may_cross' in c ? c.may_cross : (c.tier_share[c.tier] ?? 0) < (board?.tiering?.cross ?? 0.95)
+
+export const dimHelp = (board: TierBoard | TierBoardV2, d: Dim): [string, string] => board.dim_help?.[d] ?? DIM_HELP[d]
+
+/** 百分比：0.448 → 45% */
+export const pct = (x: number) => `${Math.round(x * 100)}%`
 
 export const supportThumbUrl = (id: string) => `${BASE}sprites/support-${id}.webp`
 
