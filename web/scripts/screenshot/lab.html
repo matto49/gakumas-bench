@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- 开发用：浏览器里跑截图识别（pnpm dev 后打开 /scripts/screenshot/lab.html?data=<数据地址>&files=01.webp,33.jpg）。
+     数据地址下要有 catalog.json、catalog.icons.json、seasons.json、en_PP-OCRv3_rec_infer.onnx 和 fixtures/<截图>（lab-server.mjs 提供） -->
+<html lang="zh">
+<head><meta charset="utf-8"><title>截图识别 lab</title>
+<style>body{font:13px/1.5 system-ui;margin:16px}pre{white-space:pre-wrap}canvas{max-width:480px;border:1px solid #ccc;margin:4px}</style></head>
+<body>
+<h1>竞技场截图识别 lab</h1>
+<div id="status">加载中…</div>
+<div id="shots"></div>
+<pre id="out"></pre>
+<script type="module" src="./lab.ts"></script>
+</body>
+</html>

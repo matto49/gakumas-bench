@@ -113,3 +113,23 @@ func TestRoutesGuides(t *testing.T) {
 		t.Errorf("攻略页走网页：%d", w.Code)
 	}
 }
+
+func TestRoutesScreenshotAssets(t *testing.T) {
+	_, h, data := routesApp(t)
+	static := filepath.Join(data, "static")
+	if w := serve(h, "GET", "/api/catalog/icons"); w.Code != 404 {
+		t.Errorf("没生成特征索引时 404：%d", w.Code)
+	}
+	_ = os.WriteFile(filepath.Join(static, "catalog.icons.json"), []byte(`{"schema":"gkbench.icons.v1"}`), 0o644)
+	if w := serve(h, "GET", "/api/catalog/icons"); w.Code != 200 || !strings.Contains(w.Body.String(), "gkbench.icons.v1") || w.Header().Get("Cache-Control") != "public, no-cache" {
+		t.Errorf("特征索引：%d %q %q", w.Code, w.Body.String(), w.Header().Get("Cache-Control"))
+	}
+	_ = os.MkdirAll(filepath.Join(static, "models"), 0o755)
+	_ = os.WriteFile(filepath.Join(static, "models", "rec.onnx"), []byte("onnx"), 0o644)
+	if w := serve(h, "GET", "/models/rec.onnx"); w.Code != 200 || !strings.Contains(w.Header().Get("Cache-Control"), "max-age=2592000") {
+		t.Errorf("模型长缓存：%d %q", w.Code, w.Header().Get("Cache-Control"))
+	}
+	if w := serve(h, "GET", "/models/../catalog.icons.json"); w.Code == 200 && strings.Contains(w.Body.String(), "gkbench.icons.v1") {
+		t.Errorf("模型目录不能读到上一级：%d", w.Code)
+	}
+}
