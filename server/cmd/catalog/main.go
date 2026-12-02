@@ -103,6 +103,10 @@ type Card struct {
 	Up       map[int]CardLevel `json:"up"`
 	Custom   *CardCustom       `json:"custom,omitempty"`
 	Unlock   int               `json:"unlock,omitempty"` // 解锁 P 等级（unlockProducerLevel）；0 = 不靠等级解锁（初始、固有、トラブル）
+	// 专属：只有这张偶像卡（originIdolCardId，含第二张固有卡；originPrimaStellaIdolCardId，启明星 LEGEND 卡）
+	// 或这个角色（"char:" + originCharacterId）能拿到；空 = 谁都能用
+	Own string `json:"own,omitempty"`
+	Src string `json:"src,omitempty"` // "support"：支援卡带来的卡（originSupportCardId）
 }
 
 // 卡的定制（カスタマイズ）：每张卡有自己的几个方向，每个方向 1～3 档，各档花 P 点；一张卡总共能定制 Max 次。
@@ -266,6 +270,7 @@ type Idol struct {
 	Growth  [3]int `json:"growth"`            // 成长率 Vo / Da / Vi，千分比
 	Stamina int    `json:"stamina,omitempty"` // 初始体力
 	Card    string `json:"card,omitempty"`    // 固有技能卡
+	Card2   string `json:"card2,omitempty"`   // 第二张固有技能卡（secondProduceCardId，较新的偶像卡才有）
 	Item    string `json:"item,omitempty"`    // 固有 P 道具
 	ItemUp  string `json:"item_up,omitempty"` // 特训（潜在能力）后的 P 道具
 }
@@ -428,6 +433,19 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 		}
 		c.Up[u] = CardLevel{Name: str(r, "name"), Text: describe(r), Stamina: optInt(r, "stamina"), ForceStamina: optInt(r, "forceStamina"),
 			Eval: optInt(r, "evaluation")}
+		if u == 0 {
+			switch {
+			case str(r, "originIdolCardId") != "":
+				c.Own = str(r, "originIdolCardId")
+			case str(r, "originPrimaStellaIdolCardId") != "":
+				c.Own = str(r, "originPrimaStellaIdolCardId")
+			case str(r, "originCharacterId") != "":
+				c.Own = "char:" + str(r, "originCharacterId")
+			}
+			if str(r, "originSupportCardId") != "" {
+				c.Src = "support"
+			}
+		}
 		if v, ok := r["unlockProducerLevel"].(float64); ok && u == 0 {
 			c.Unlock = int(v)
 		}
@@ -561,7 +579,8 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 			Style:   short("PRODUCE_EXAM_EFFECT_TYPE_", enumName(r, "examEffectType")),
 			Params:  [3]int{num(r, "produceVocal"), num(r, "produceDance"), num(r, "produceVisual")},
 			Growth:  [3]int{num(r, "produceVocalGrowthRatePermil"), num(r, "produceDanceGrowthRatePermil"), num(r, "produceVisualGrowthRatePermil")},
-			Stamina: num(r, "produceStamina"), Card: str(r, "produceCardId"), Item: str(r, "beforeProduceItemId"), ItemUp: str(r, "afterProduceItemId")}
+			Stamina: num(r, "produceStamina"), Card: str(r, "produceCardId"), Card2: str(r, "secondProduceCardId"),
+			Item: str(r, "beforeProduceItemId"), ItemUp: str(r, "afterProduceItemId")}
 	}
 	// 持续效果：P 道具的效果用道具名，回忆的效果用卡名，其余用效果文字
 	itemRe := regexp.MustCompile(`p_item_effect_([0-9]+-[0-9]+-[0-9]+-[0-9]+)`)

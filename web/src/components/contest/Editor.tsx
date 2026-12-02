@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowLeftRight, ClipboardPaste, Copy, ImagePlus, Link2, Plus, Save, Trash2, X } from 'lucide-react'
+import { ArrowLeftRight, ClipboardPaste, Copy, ImagePlus, Link2, ListPlus, Plus, Save, Trash2, X } from 'lucide-react'
 import { cardName, idolThumbUrl, spriteUrl, useAltCatalog, useCatalog, useLang, useTerms } from '../../lib/catalog'
 import type { Catalog } from '../../lib/api'
 import type { DeckCard } from '../../lib/assist'
 import {
   aboutSeconds, bonusPermils, defaultLoadout, defaultParams, firstFittingStage, isDefaultParams, packGC1, parseGC1, planFits, saveLoadout, seasonLabel,
-  srcOf, useEstimate, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type IssueField, type Quad,
+  srcOf, stagePlan, useEstimate, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type ContestStage, type IssueField, type Quad,
 } from '../../lib/contest'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,6 +16,7 @@ import { CustomizeDialog } from '../assist/Editor'
 import { Select } from '../Select'
 import { cx, IdolThumb } from '../ui'
 import { PlanText, StageBar, StageItems } from './Common'
+import { BatchAddDialog } from './BatchAdd'
 import { imageFrom, ScreenshotImport, type ShotNotice } from './ScreenshotImport'
 
 type Pick = null | 'idol' | 'item' | 'main' | 'sub'
@@ -42,21 +43,54 @@ function capacity(cat: Catalog | null, cards: DeckCard[], sigCards: Set<string>)
   return known ? total : null
 }
 
-const RARITY_ORDER = ['L', 'SSR', 'SR', 'R', 'N']
+const RARITY_ORDER = ['LEGEND', 'SSR', 'SR', 'R', 'N']
 const rarityRank = (r?: string) => { const i = RARITY_ORDER.indexOf(r ?? ''); return i < 0 ? RARITY_ORDER.length : i }
 
 /** 偶像卡名里的角色名：目录写成「【卡名】角色名」 */
 const charOf = (name: string) => name.split('】')[1]?.trim() || name
 
-/** 所有偶像卡的固有技能卡和固有 P 道具：选卡时别的偶像的固有物不列出来 */
+/** 所有偶像卡的固有技能卡（两张）和固有 P 道具，以及培育偶像的角色：选卡时别的偶像的专属物不列出来。
+ *  目录有 own 字段时以它为准（还管启明星卡和角色专属卡），旧目录没有时退回这里的固有卡 */
 function signatures(cat: Catalog | null) {
-  const cards = new Set<string>(), items = new Set<string>()
-  for (const d of Object.values(cat?.idols ?? {})) {
+  const cards = new Set<string>(), items = new Set<string>(), chars = new Set<string>()
+  for (const [id, d] of Object.entries(cat?.idols ?? {})) {
     if (d.card) cards.add(d.card)
+    if (d.card2) cards.add(d.card2)
     if (d.item) items.add(d.item)
     if (d.item_up) items.add(d.item_up)
+    chars.add(idolChar(id))
   }
-  return { cards, items }
+  return { cards, items, chars }
+}
+
+/** 偶像卡 id 里的角色：i_card-amao-3-017 → amao */
+const idolChar = (idolId: string) => idolId.split('-')[1] ?? ''
+
+/** 选卡的范围和顺序：计划用偶像卡的，没选偶像卡时用舞台的（通用卡都能用）；专属卡只留这张偶像卡自己的；
+ *  顺序是这张偶像卡的专属卡 → 培育卡（基础卡）→ 支援卡带来的卡，每组里按稀有度 */
+function cardRules(cat: Catalog | null, idolId: string, stage: ContestStage | undefined) {
+  const sig = signatures(cat)
+  const idol = cat?.idols[idolId]
+  const plan = idol?.plan ?? stagePlan(stage) ?? undefined
+  const fits = (p?: string) => !plan || !p || p === plan || p === 'COMMON'
+  const ownCard = (id: string) => {
+    const own = cat?.cards[id]?.own
+    return !!idolId && (id === idol?.card || id === idol?.card2 || own === idolId || own === `char:${idolChar(idolId)}`)
+  }
+  const ownItem = (id: string) => !!idol && (id === idol.item || id === idol.item_up)
+  /** 能不能选：计划合，且不是别人的专属卡（角色专属卡的角色不是培育偶像时谁都能用） */
+  const cardOk = (id: string) => {
+    const c = cat?.cards[id]
+    if (!c || !fits(c.plan)) return false
+    if (ownCard(id)) return true
+    if (c.own) return c.own.startsWith('char:') && !sig.chars.has(c.own.slice(5))
+    return !sig.cards.has(id)
+  }
+  const itemOk = (id: string) => { const d = cat?.items[id]; return !!d && fits(d.plan) && (!sig.items.has(id) || ownItem(id)) }
+  const tier = (id: string) => (ownCard(id) ? 0 : cat?.cards[id]?.src === 'support' ? 2 : 1)
+  const cardOrder = (a: string, b: string) => tier(a) - tier(b) || rarityRank(cat?.cards[a]?.rarity) - rarityRank(cat?.cards[b]?.rarity)
+  const cardGroup = (id: string) => (ownCard(id) ? '固有' : cat?.cards[id]?.src === 'support' ? '支援卡的卡' : cat?.cards[id]?.rarity ?? '')
+  return { plan, cardOk, itemOk, ownCard, ownItem, cardOrder, cardGroup }
 }
 
 /** 竞技场编成：舞台 → 偶像卡 → 数值 → P 道具 → 主 / 副回忆技能卡 → 局数和操作 */
@@ -86,6 +120,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
   const [pick, setPick] = useState<Pick>(null)
   const [custom, setCustom] = useState<{ group: 'main' | 'sub'; i: number } | null>(null)
   const [importing, setImporting] = useState(false)
+  const [batch, setBatch] = useState(false)
   // 从截图导入：弹窗开没开、拖进来 / 粘贴的图；填进去后的提醒（模拟或清空后收起）
   const [shot, setShot] = useState<{ open: boolean; file: File | null }>({ open: false, file: null })
   const [shotNote, setShotNote] = useState<ShotNotice | null>(null)
@@ -106,8 +141,11 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
   const maxRuns = seasons.max_runs ?? 2000
   const est = useEstimate(runs)
   const permils = bonusPermils(stage?.curve, l.params, l.support)
-  const alt = useAltCatalog(pick !== null)
+  // 另一种语言的目录一打开页面就取：搜索从第一个字起中日文都认
+  const alt = useAltCatalog(true)
   const sig = useMemo(() => signatures(cat), [cat])
+  const rules = useMemo(() => cardRules(cat, l.idol, stage), [cat, l.idol, stage])
+  const allowedCards = useMemo(() => Object.keys(cat?.cards ?? {}).filter(rules.cardOk).sort(rules.cardOrder), [cat, rules])
   const bad = (f: IssueField) => problems.find((p) => p.field === f)?.text
   const planName = (p?: string) => (p ? (terms.plan as Record<string, string>)[p] ?? p : '')
 
@@ -136,7 +174,9 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
       if (all.length > 4) dropped.push('P 道具最后一个')
       items = all.slice(0, 4)
     }
-    const drop = (xs: DeckCard[]) => xs.filter((c) => c.id !== prev?.card)
+    // 上一张偶像卡的专属卡（两张固有、启明星）都拿掉
+    const prevOwn = (cid: string) => cid === prev?.card || cid === prev?.card2 || (!!l.idol && cat?.cards[cid]?.own === l.idol)
+    const drop = (xs: DeckCard[]) => xs.filter((c) => !prevOwn(c.id))
     let main = drop(l.main)
     let sub = drop(l.sub)
     if (next?.card && !main.some((c) => c.id === next.card) && !sub.some((c) => c.id === next.card)) {
@@ -173,23 +213,23 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
           sub: [d.rarity, planName(d.plan), fits ? '' : to !== null ? `选了会换到舞台 ${to + 1}` : '这个赛季没有合的舞台'].filter(Boolean).join(' · '),
         }))
     }
-    const plan = idol?.plan
-    const fits = (p?: string) => !plan || !p || p === plan || p === 'COMMON'
-    const own = (x: string) => x === idol?.card || x === idol?.item || x === idol?.item_up
     if (pick === 'item') {
       return Object.entries(cat.items)
-        .filter(([id, d]) => fits(d.plan) && (!sig.items.has(id) || own(id)))
-        .sort(([a, x], [b, y]) => Number(own(b)) - Number(own(a)) || rarityRank(x.rarity) - rarityRank(y.rarity))
-        .map(([id, d]) => ({ id, name: d.name, alt: altName('items', id), sub: d.rarity, text: d.text, img: d.asset ? spriteUrl(d.asset) : undefined, group: own(id) ? '这张偶像卡的' : d.rarity }))
+        .filter(([id]) => rules.itemOk(id))
+        .sort(([a, x], [b, y]) => Number(rules.ownItem(b)) - Number(rules.ownItem(a)) || rarityRank(x.rarity) - rarityRank(y.rarity))
+        .map(([id, d]) => ({ id, name: d.name, alt: altName('items', id), sub: d.rarity, text: d.text, img: d.asset ? spriteUrl(d.asset) : undefined, group: rules.ownItem(id) ? '这张偶像卡的' : d.rarity }))
     }
-    return Object.entries(cat.cards)
-      .filter(([id, c]) => fits(c.plan) && (!sig.cards.has(id) || own(id)))
-      .sort(([a, x], [b, y]) => Number(own(b)) - Number(own(a)) || rarityRank(x.rarity) - rarityRank(y.rarity))
-      .map(([id, c]) => ({
-        id, name: c.name, alt: altName('cards', id), group: own(id) ? '固有' : c.rarity,
-        sub: [c.rarity, c.plan && planName(c.plan)].filter(Boolean).join(' · '), text: c.up['0']?.text, img: c.asset ? spriteUrl(c.asset) : undefined,
-      }))
-  }, [cat, alt, pick, stage, season, idol, sig, terms])
+    return Object.keys(cat.cards)
+      .filter(rules.cardOk)
+      .sort(rules.cardOrder)
+      .map((id) => {
+        const c = cat.cards[id]
+        return {
+          id, name: c.name, alt: altName('cards', id), group: rules.cardGroup(id),
+          sub: [c.rarity, c.plan && planName(c.plan), c.src === 'support' ? '支援卡' : ''].filter(Boolean).join(' · '), text: c.up['0']?.text, img: c.asset ? spriteUrl(c.asset) : undefined,
+        }
+      })
+  }, [cat, alt, pick, stage, season, rules, terms])
 
   const onPick = (id: string) => {
     if (pick === 'idol') { pickIdol(id); setPick(null); return }
@@ -398,6 +438,10 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
                 onRemove={() => set({ [g]: l[g].filter((_, j) => j !== i) } as Partial<ContestLoadout>)} />
             ))}
             {l[g].length < 6 && <AddBtn onClick={() => setPick(g)}>加技能卡</AddBtn>}
+            {/* 按名字批量加：先填主回忆再填副回忆，放在第一个还有空位的那块里 */}
+            {l[g].length < 6 && (g === 'main' || l.main.length >= 6) && (
+              <AddBtn icon={<ListPlus size={15} />} onClick={() => setBatch(true)}>按名字一次加好几张（中文、日文都行）</AddBtn>
+            )}
           </div>
         </Block>
       ))}
@@ -452,8 +496,11 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
       <Picker open={pick !== null} title={pick === 'idol' ? '选偶像卡' : pick === 'item' ? '加 P 道具' : '加技能卡'} items={items}
         multi={pick === 'item' || pick === 'main' || pick === 'sub'} onPick={onPick} onClose={() => setPick(null)}
         note={pick === 'idol' ? '能上当前舞台的排在前面；选了上不了的会自动换舞台'
-          : pick === 'main' || pick === 'sub' ? '点一张加一张，可以连续加（最多 6 张）；这张偶像卡的固有卡排最前，别的偶像的固有卡不列；强化和定制加完后在格子里改'
-            : pick === 'item' ? '这张偶像卡的固有 P 道具排最前，别的偶像的固有 P 道具不列' : undefined} />
+          : pick === 'main' || pick === 'sub' ? '点一张加一张，可以连续加（最多 6 张）；搜索框里按回车加排第一的。顺序是这张偶像卡的专属卡、培育卡、支援卡带来的卡；别的偶像的专属卡和别的计划的卡不列；强化和定制加完后在格子里改'
+            : pick === 'item' ? '搜索框里按回车加排第一的；这张偶像卡的固有 P 道具排最前，别的偶像的固有 P 道具和别的计划的不列' : undefined} />
+      <BatchAddDialog open={batch} onClose={() => setBatch(false)} allowed={allowedCards} cat={cat} alt={alt}
+        free={{ main: 6 - l.main.length, sub: 6 - l.sub.length }}
+        onAdd={(main, sub) => set({ main: [...l.main, ...main], sub: [...l.sub, ...sub] })} />
       {custom && l[custom.group][custom.i] && (
         <CustomizeDialog card={l[custom.group][custom.i]} onClose={() => setCustom(null)}
           onChange={(c) => set({ [custom.group]: l[custom.group].map((x, j) => (j === custom.i ? c : x)) } as Partial<ContestLoadout>)} />
@@ -515,10 +562,10 @@ function IconBtn({ label, onClick, children }: { label: string; onClick: () => v
   )
 }
 
-function AddBtn({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+function AddBtn({ onClick, children, icon }: { onClick: () => void; children: React.ReactNode; icon?: React.ReactNode }) {
   return (
     <button type="button" onClick={onClick} className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-line-strong px-3 text-[13px] text-ink-2 hover:border-brand hover:text-brand-ink">
-      <Plus size={15} />{children}
+      {icon ?? <Plus size={15} />}{children}
     </button>
   )
 }
