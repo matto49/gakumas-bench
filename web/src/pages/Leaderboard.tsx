@@ -4,7 +4,7 @@ import { ArrowDown, ArrowRight, ArrowUp, ChevronRight, ChevronsUpDown, Pencil } 
 import { runDisplay, type RunDisplayCatalog } from '../lib/runDisplay'
 import { useApi } from '../lib/hooks'
 import { invalidateApi } from '../lib/query'
-import { api, type Row, type SetInfo } from '../lib/api'
+import { api, seesSeed, type Row, type SetInfo } from '../lib/api'
 import { useCatalog, idolShort } from '../lib/catalog'
 import { compact, int, ms, secs } from '../lib/format'
 import { GRADE_HINT, KIND_INFO, TAG_LABEL, tagValueLabel, type Kind } from '../lib/game'
@@ -77,8 +77,6 @@ export function Leaderboard() {
   // 范围：缺省按集合的核心题单（服务器定题和每题牌序数）；all 看全部题 × 32
   const scope = q.get('scope') === 'all' ? 'all' : ''
   const group = q.get('group') ?? ''
-  // 赛道：只看画面（缺省）和看牌序分开排名，两边用同一个分母（11-30 用户定）
-  const track: 'screen' | 'seed' = q.get('track') === 'seed' ? 'seed' : 'screen'
   const sort = ((q.get('sort') as SortKey) || 'oracle') as SortKey
   const dir = (q.get('dir') as 'asc' | 'desc') ?? (sort === 'p50' || sort === 'label' ? 'asc' : 'desc')
   const lb = useApi<Row[]>(set ? `api/leaderboard?set=${encodeURIComponent(set)}&kind=${kind}&base=${encodeURIComponent(base)}&group=${encodeURIComponent(group)}&scope=${scope}` : null)
@@ -97,7 +95,7 @@ export function Leaderboard() {
   const stale = !!lb.data && !(lb.loadedPath ?? '').includes(`set=${encodeURIComponent(set ?? '')}&kind=${kind}&`) || !(lb.loadedPath ?? '').endsWith(`&scope=${scope}`)
   const rows = useMemo(() => {
     const rs = stale ? [] : (lb.data ?? [])
-      .filter((r) => r.privileged || !!r.sees_seed === (track === 'seed')) // 分母两边都显示；家族也就按赛道拆开了
+      .filter((r) => r.privileged || !seesSeed(r)) // 看牌序的算法不上榜（12-02 用户定）；上限照常当分母
       .map((r) => ({ ...r, display: runDisplay(catalog, { ...r, set }) }))
     const sign = dir === 'asc' ? 1 : -1
     const key = sort === 'oracle' && !rs.some((r) => r.vs_oracle && !r.privileged) ? 'mean' : sort
@@ -118,7 +116,7 @@ export function Leaderboard() {
       out.splice(i + 1, 0, { ...a, alias: true })
     }
     return out
-  }, [lb.data, stale, sort, dir, catalog, set, track])
+  }, [lb.data, stale, sort, dir, catalog, set])
 
   if (!set) {
     if (sets.data?.length) return <Navigate to={`/sets/${sortSets(sets.data)[0].set}`} replace />
@@ -212,26 +210,6 @@ export function Leaderboard() {
           </>
         }
       />
-
-      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="inline-flex gap-0.5 rounded-full bg-surface-2 p-1" role="tablist" aria-label="赛道">
-          {([['screen', '只看画面'], ['seed', '看牌序']] as const).map(([t, label]) => {
-            const n = stale ? 0 : (lb.data ?? []).filter((r) => !r.privileged && !!r.sees_seed === (t === 'seed')).length
-            return (
-              <button key={t} type="button" role="tab" aria-selected={track === t} onClick={() => update({ track: t === 'seed' ? 'seed' : '', base: '' })}
-                className={cx('rounded-full px-4 py-1.5 text-[13.5px] font-semibold whitespace-nowrap transition-colors duration-150',
-                  track === t ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(20,16,30,.08),inset_0_0_0_1px_var(--color-line)]' : 'cursor-pointer text-ink-2 hover:text-ink')}>
-                {label}<span className="num ml-1.5 text-[12px] font-normal text-ink-3">{n}</span>
-              </button>
-            )
-          })}
-        </div>
-        <span className="text-[12.5px] text-ink-3">
-          {track === 'seed'
-            ? '看牌序：算法从画面反推出种子、或直接拿到了牌序，等于提前知道之后抽什么牌。和只看画面的打法不能比，单独排名；分母相同。'
-            : '只看画面：算法只用玩家在画面上能看到的信息。看牌序的算法在另一个榜。'}
-        </span>
-      </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2">
         {!!info?.core?.length && (
@@ -366,11 +344,6 @@ export function Leaderboard() {
                           {r.algo === OFFICIAL_AI && (
                             <Tip tip="学マス客户端自带的出牌 AI：比赛自动打、考试里高亮推荐卡用的就是它（GKMS 从安卓 3.2.1 客户端还原）。">
                               <Badge tabIndex={0} variant="default" className="whitespace-nowrap">游戏官方 AI</Badge>
-                            </Tip>
-                          )}
-                          {r.sees_seed && track !== 'seed' && (
-                            <Tip tip="它在真实牌局上往后搜，等于提前知道接下来两回合抽到什么（游戏里本来就这样算）。排名照算，但和只看画面的算法不是同一起跑线。">
-                              <Badge tabIndex={0} variant="outline" className="whitespace-nowrap border-critical/60 text-critical">看牌序</Badge>
                             </Tip>
                           )}
                           {r.fixed_machine && (
