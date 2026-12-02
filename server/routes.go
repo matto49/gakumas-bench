@@ -135,6 +135,8 @@ func (app *App) routes(static, web string) http.Handler {
 		}
 		http.ServeFile(c.Writer, c.Request, filepath.Join(static, name))
 	})
+	// 竞技场截图识别用的卡面特征索引（web/scripts/screenshot/build-icon-index.mjs 生成）：跟着目录走，换了马上生效
+	api.GET("/catalog/icons", func(c *gin.Context) { serveIfExists(c, filepath.Join(static, "catalog.icons.json")) })
 	// 支援卡目录：python -m gkbench.supports 从完整主数据生成（日文、中文都在里面）
 	api.GET("/supports", func(c *gin.Context) { serveIfExists(c, filepath.Join(static, "supports.json")) })
 	api.GET("/supports/meta", func(c *gin.Context) { serveIfExists(c, filepath.Join(static, "supports.meta.json")) })
@@ -221,6 +223,8 @@ func (app *App) routes(static, web string) http.Handler {
 	})
 	g.GET("/cli/*file", gin.WrapH(http.StripPrefix("/cli/", noCache(http.FileServer(http.Dir(cli))))))
 	g.GET("/sprites/*file", gin.WrapH(http.StripPrefix("/sprites/", cacheFor(http.FileServer(http.Dir(filepath.Join(static, "sprites"))), 7*86400))))
+	// 浏览器里跑的模型（截图识别的数字 OCR：en_PP-OCRv3_rec_infer.onnx，约 9 MB）：文件名带版本，不会原地改，缓存 30 天
+	g.GET("/models/*file", gin.WrapH(http.StripPrefix("/models/", cacheFor(http.FileServer(http.Dir(filepath.Join(static, "models"))), 30*86400))))
 
 	// 找不到：/api/ 下回 JSON 404，其余交给网页（前端路由）
 	site := spa(web)

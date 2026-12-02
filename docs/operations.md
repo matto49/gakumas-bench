@@ -179,3 +179,16 @@ H.I.F / N.I.A / 初的 `insights-<模式>.json` 里，排行榜记录的 `deck_c
 `python -m gkbench.rerules --out <数据目录>/runs --jobs 8 --log rescore-log.jsonl <旧运行目录…>`：每个旧运行照记下的路线在新裁判上重打，生成 `<旧名>-r<规则号>`，表头沿用旧的（时间也不变，所以同一算法后来在新规则下真跑的运行仍然优先），`rescore` 记来源、几局照原路线打完、几局中途走不通（看画面的算法后半由贪心补完，看牌序的和上限在真局面上搜）。服务器排行看到 `rescore.from_run` 就不再显示那个旧运行，删掉新运行旧行就回来。重算完再 `python -m gkbench.bestknown --set <集合> --all-runs` 重建上限：候选路线取这个集合所有当前规则版本的运行（不只上限运行），比值不会超过 100%。新运行用 rsync 传到服务器 `runs/`。
 
 竞技场模拟（网页 /contest，接口 `server/contest.go`）：用 GKMS 作者提供的竞技场模拟运行包，作者保留所有权利，**包不进本仓库**，放在私有仓库 `matto49/gakumas-bench-private` 的 `contest/` 和服务器 `/opt/gkbench/GKMSContest/`（目录结构原样，`PACKAGE` 记版本）。服务器上在包根 `sh GKMSContest/native/build.sh` 编原生库；systemd 加 `GKBENCH_CONTEST_ROOT=/opt/gkbench/GKMSContest`、`GKBENCH_CONTEST_PYTHON=/opt/gkbench/app/.venv/bin/python`（包要 Python 3.12 / 3.13，只用标准库）。没配这两个变量时竞技场接口回 503，其他页面不受影响。每个模拟任务开一个子进程（nice 10、2 个进程、超时 120 秒），全站同时一个，任务目录 `$GKBENCH_DATA/contest/jobs/`，7 天后清理。新赛季：作者发新包后，私有仓库里整个替换 `contest/` 并改 `PACKAGE`，服务器上把旧目录改名 `GKMSContest.bak-<日期>` 留着、放新包、重编原生库，再用包里 `example/job.json` 直接跑一次核对；回滚就把目录改回来（Go 按文件修改时间重读赛季表，不用重启）。
+
+竞技场「从截图导入」（编辑器右上角按钮，也可以把截图拖进编成区或直接粘贴）：识别全部在玩家浏览器里跑，截图不上传，服务器只给三样静态文件。代码在 `web/src/lib/screenshot/`（核心）和 `web/src/components/contest/ScreenshotImport.tsx`（核对面板），点了按钮才动态加载，首屏包里没有。
+
+- **数字识别模型**：`$GKBENCH_DATA/static/models/en_PP-OCRv3_rec_infer.onnx`（PaddleOCR 的英文识别模型，Apache-2.0，取自 `rapidocr_onnxruntime` 1.4.4 包里那份，8,967,018 字节，sha256 `ef7abd8b…b5d9ea`），路由 `/models/*`，缓存 30 天。文件名就是版本：换模型时用新文件名，同时改 `web/src/lib/screenshot/index.ts` 的 `OCR_MODEL_URL`，不要原地覆盖。
+- **卡面特征索引**：`$GKBENCH_DATA/static/catalog.icons.json`（约 1.1 MB，gzip 后约 480 KB），路由 `/api/catalog/icons`，和卡牌目录一样 `public, no-cache`（每次带 ETag 问一下，没变回 304）。生成（要 ffmpeg / ffprobe；`--variants` 必须给 `cmd/catalog` 的 `-cards` 素材目录，按角色分图的卡要靠它，不给的话技能卡认对率从 99.7% 掉到 92%）：
+
+      cd web && node scripts/screenshot/build-icon-index.mjs --catalog $GKBENCH_DATA/static/catalog.json \
+          --sprites $GKBENCH_DATA/static/sprites --variants <素材>/skill_cards[,<补的卡面目录>] \
+          --out $GKBENCH_DATA/static/catalog.icons.json
+
+- **onnxruntime 的 wasm**：随网页构建走（`assets/ort-wasm-simd-threaded-<hash>.wasm`，14.8 MB，`immutable` 长缓存），`deploy-web.sh` 会一起带上。线上 nginx 的 `gzip_types` 目前没有 `application/wasm`，加上以后 wasm 传输从 14.8 MB 降到 3.8 MB（模型文件压不了多少，不用加）：`gzip_types … application/wasm;` 后 `nginx -t && systemctl reload nginx`。玩家第一次导入要下载约 13 MB（没开 wasm 压缩时约 25 MB），之后走浏览器缓存。
+- **新卡上线后**：先照上面「卡牌目录和小图」重跑 `cmd/catalog`（新卡缺图时把导出的卡面目录加进 `-cards`），再用同一组素材目录重跑 `build-icon-index.mjs`，把新的 `catalog.icons.json` 放进 `$GKBENCH_DATA/static/`，不用重启、不用重新构建网页。索引里没有的卡在核对面板里标红（认不出），玩家可以自己补。
+- **改识别代码后**：本机测试台 `cd web && CATALOG=… ICON_INDEX=… SEASONS=… OCR_MODEL=… node scripts/screenshot/eval.mjs`（截图和标注只在本机，见脚本开头），结果不能比上一次差。

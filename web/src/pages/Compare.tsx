@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import type { Episode, RunInfo, SetInfo } from '../lib/api'
+import { seesSeed, type Episode, type RunInfo, type SetInfo } from '../lib/api'
 import { useApi } from '../lib/hooks'
 import { useCatalog, idolName } from '../lib/catalog'
 import { int, ms } from '../lib/format'
@@ -12,7 +12,7 @@ import { Select } from '../components/Select'
 import { Button } from '@/components/ui/button'
 import { cx, Empty, ErrorState, Help, IdolThumb, PageHeader, TableSkeleton } from '../components/ui'
 
-type RunItem = { run: string; label: string; set: string; mode?: string; kind?: string; privileged?: boolean; template_seeds?: string }
+type RunItem = { run: string; label: string; set: string; mode?: string; kind?: string; privileged?: boolean; template_seeds?: string; sees_seed?: boolean | null; sees?: string | null }
 
 const A_COLOR = 'var(--color-series-a)'
 const B_COLOR = 'var(--color-series-b)'
@@ -84,7 +84,7 @@ function Swatch({ c, dashed }: { c: string; dashed?: boolean }) {
 function RunSelect({ runs, value, onChange, label }: { runs: RunItem[] | null; value: string; onChange: (v: string) => void; label: string }) {
   return (
     <Select label={label} value={value} onChange={onChange} placeholder="选运行" width="18rem"
-      options={(runs ?? []).map((r) => ({
+      options={(runs ?? []).filter((r) => r.privileged || !seesSeed(r) || r.run === value).map((r) => ({
         value: r.run,
         label: r.label,
         hint: [r.kind === 'template' ? (r.template_seeds ? '32 种牌序' : '旧版') : '自测', r.privileged ? '上限' : r.mode === 'hosted' ? '托管' : ''].filter(Boolean).join(' · '),

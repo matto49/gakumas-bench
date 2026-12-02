@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowLeftRight, ClipboardPaste, Copy, Link2, ListPlus, Plus, Save, Trash2, X } from 'lucide-react'
+import { ArrowLeftRight, ClipboardPaste, Copy, ImagePlus, Link2, ListPlus, Plus, Save, Trash2, X } from 'lucide-react'
 import { cardName, idolThumbUrl, spriteUrl, useAltCatalog, useCatalog, useLang, useTerms } from '../../lib/catalog'
 import type { Catalog } from '../../lib/api'
 import type { DeckCard } from '../../lib/assist'
@@ -17,6 +17,7 @@ import { Select } from '../Select'
 import { cx, IdolThumb } from '../ui'
 import { PlanText, StageBar, StageItems } from './Common'
 import { BatchAddDialog } from './BatchAdd'
+import { imageFrom, ScreenshotImport, type ShotNotice } from './ScreenshotImport'
 
 type Pick = null | 'idol' | 'item' | 'main' | 'sub'
 
@@ -120,6 +121,22 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
   const [custom, setCustom] = useState<{ group: 'main' | 'sub'; i: number } | null>(null)
   const [importing, setImporting] = useState(false)
   const [batch, setBatch] = useState(false)
+  // 从截图导入：弹窗开没开、拖进来 / 粘贴的图；填进去后的提醒（模拟或清空后收起）
+  const [shot, setShot] = useState<{ open: boolean; file: File | null }>({ open: false, file: null })
+  const [shotNote, setShotNote] = useState<ShotNotice | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const openShot = (file: File | null) => setShot({ open: true, file })
+  // 在模拟器页上任何地方粘贴图片都当作截图导入（粘贴的是文字就不管）
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const f = imageFrom(e.clipboardData?.items)
+      if (!f) return
+      e.preventDefault()
+      setShot({ open: true, file: f })
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [])
   const [runsText, setRunsText] = useState<string | null>(null)
   const maxRuns = seasons.max_runs ?? 2000
   const est = useEstimate(runs)
@@ -238,6 +255,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
 
   const clear = () => {
     const before = l
+    setShotNote(null)
     onChange(defaultLoadout(l.season, l.stage, stage))
     toast('编成已清空', { action: { label: '撤销', onClick: () => onChange(before) } })
   }
@@ -259,12 +277,51 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
   const src = srcOf(l)
   const guess = isDefaultParams(l, stage)
 
+  const fillFromShot = (next: ContestLoadout, n: ShotNotice) => {
+    const before = l
+    onChange(next)
+    setShotNote(n)
+    toast.success('编成已从截图填好', {
+      description: '这些是从截图读的，模拟前看一下',
+      action: { label: '撤销', onClick: () => { onChange(before); setShotNote(null) } },
+    })
+  }
+
   return (
-    <section className="space-y-5 rounded-2xl border border-line bg-surface p-4 sm:p-5">
+    <section className="relative space-y-5 rounded-2xl border border-line bg-surface p-4 sm:p-5"
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') && !shot.open) { e.preventDefault(); setDragging(true) } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }}
+      onDrop={(e) => {
+        if (!dragging) return
+        e.preventDefault(); setDragging(false)
+        const f = imageFrom(e.dataTransfer.files)
+        if (f) openShot(f)
+        else toast.error('只能拖图片进来', { description: '游戏截图（PNG、JPG、WebP）' })
+      }}>
+      {dragging && (
+        <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-brand bg-brand-tint/95">
+          <p className="flex items-center gap-2 text-[15px] font-semibold text-brand-ink"><ImagePlus size={18} />松开，从这张截图读编成</p>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[15px] font-bold text-ink">编成</h2>
-        <LangToggle />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" className="h-[40px]" onClick={() => openShot(null)} title="选一张游戏截图，也可以直接把图拖进来或粘贴">
+            <ImagePlus size={15} />从截图导入
+          </Button>
+          <LangToggle />
+        </div>
       </div>
+      {shotNote && (
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900" role="status">
+          <p>
+            <b>这些是从截图读的，模拟前看一下。</b>
+            {shotNote.unsure > 0 && ` 核对时标黄的 ${shotNote.unsure} 处尤其要看。`}
+            {shotNote.missing > 0 && ` 有 ${shotNote.missing} 处没认出来，没填，要自己补。`}
+          </p>
+          <button type="button" onClick={() => setShotNote(null)} className="shrink-0 cursor-pointer rounded-md px-2 py-1 text-[12.5px] font-semibold hover:bg-amber-100">知道了</button>
+        </div>
+      )}
 
       {/* 1. 舞台 */}
       <Block title="舞台" problem={bad('stage')}>
@@ -415,7 +472,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
           <Input value={l.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} placeholder="编成名（保存时用，可不填）" className="h-[44px]" />
         </label>
         <Button className="h-[48px] w-full text-[15px]" disabled={problems.length > 0 || busy}
-          onClick={() => { const n = runsText !== null ? runsFrom(runsText, runs, maxRuns) : runs; setRuns(n); setRunsText(null); onRun(n) }}>
+          onClick={() => { const n = runsText !== null ? runsFrom(runsText, runs, maxRuns) : runs; setRuns(n); setRunsText(null); setShotNote(null); onRun(n) }}>
           {busy ? '模拟中…' : stale ? '重新模拟' : '模拟'}
         </Button>
         {!busy && est.data && (
@@ -448,6 +505,8 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
         <CustomizeDialog card={l[custom.group][custom.i]} onClose={() => setCustom(null)}
           onChange={(c) => set({ [custom.group]: l[custom.group].map((x, j) => (j === custom.i ? c : x)) } as Partial<ContestLoadout>)} />
       )}
+      <ScreenshotImport open={shot.open} file={shot.file} seasons={seasons} current={l}
+        onClose={() => setShot({ open: false, file: null })} onFill={fillFromShot} />
       <ImportDialog open={importing} onClose={() => setImporting(false)} onLoad={(x) => { onChange(x); setImporting(false) }} />
     </section>
   )

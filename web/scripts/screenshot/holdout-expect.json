@@ -1,0 +1,86 @@
+{
+ "_note": "竞技场「对手编成」长按回忆弹出的详情面板 9 张（720x1280，2026-12 实机采集，只在本机）。数字、偶像、主回忆、P 道具已人工核对；副回忆被面板下沿的深色栏挡住一大半，应当不给值（cropped）；opp3-s3 只编了 4 张卡、副回忆为空。卡写「名字」（带 + 的就是强化后的名字），空着的写「-状态」。",
+ "files": {
+  "opp1-s1.png": {
+   "idol": "【Campus mode!!】十王星南",
+   "params": [2080, 1788, 2784],
+   "stamina": 43,
+   "percents": [100, 100, 100],
+   "items": ["いつかの小さな星", "包まれるやさしさ", "星のリトルプリンス", "-empty"],
+   "main": ["夢はまだ続く+", "夏夜に咲く思い出+", "願いの力", "脚光+", "国民的アイドル+", "魅惑の視線+"],
+   "sub": ["-cropped", "-cropped", "-cropped", "-cropped", "-cropped", "-cropped"]
+  },
+  "opp1-s2.png": {
+   "idol": "【ENDLESS DANCE】秦谷美鈴",
+   "params": [3128, 1643, 1782],
+   "stamina": 39,
+   "percents": [100, 100, 100],
+   "items": ["箱庭のバラ+", "星のリトルプリンス", "手作りサブスク弁当", "お姉さまビッグラブ"],
+   "main": ["虜になあれ+", "みずたまりスキップ", "ラブリーウインク+", "オトメゴコロ", "星屑センセーション+", "トキメキ+"],
+   "sub": ["-cropped", "-cropped", "-cropped", "-cropped", "-cropped", "-cropped"]
+  },
+  "opp1-s3.png": {
+   "idol": "【極光】葛城リーリヤ",
+   "params": [1555, 2206, 2271],
+   "stamina": 44,
+   "percents": [100, 100, 100],
+   "items": ["小さな銀河", "悔しさの象徴", "仲直りのきっかけ", "星のリトルプリンス"],
+   "main": ["きらきらプリズム+", "心のアルバム+", "盛り上げ上手+", "切磋琢磨+", "心・技・体+", "-restricted"],
+   "sub": ["-cropped", "-cropped", "-cropped", "-cropped", "-cropped", "-cropped"]
+  },
+  "opp2-s1.png": {
+   "idol": "【Love & Joy】紫雲清夏",
+   "params": [1213, 2650, 1790],
+   "stamina": 41,
+   "percents": [100, 100, 100],
+   "items": ["あの日の約束+", "夢にあふれた大荷物", "包まれるやさしさ", "-empty"],
+   "main": ["もうためらわない+", "情熱ターン+", "飛躍", "始まりの合図+", "-restricted", "魅惑の視線"],
+   "sub": ["-cropped", "-cropped", "-cropped", "-cropped", "-cropped", "-cropped"]
+  },
+  "opp2-s2.png": {
+   "idol": "【世界一可愛い私】藤田ことね",
+   "params": [965, 2636, 1748],
+   "stamina": 41,
+   "percents": [100, 100, 100],
+   "items": ["ピッグドリーム貯金箱", "いじっぱりバルーン", "-empty", "-empty"],
+   "main": ["よそ見はダメ♪+", "みずたまりスキップ", "イメトレ", "オトメゴコロ", "私がスター+", "夢色リップ+"],
+   "sub": ["-cropped", "-cropped", "-cropped", "-cropped", "-cropped", "-cropped"]
+  },
+  "opp2-s3.png": {
+   "idol": "【雪解けに】月村手毬",
+   "params": [2803, 2048, 1438],
+   "stamina": 42,
+   "percents": [100, 100, 100],
+   "items": ["勝利の1枚+", "しぼまない思い出", "天川ラーメン巡り", "はいぼくせんげん"],
+   "main": ["おてつき注意！+", "いたずらサンタさん+", "始まりの笑顔+", "盛り上げ上手+", "フルスロットル+", "クライマックス+"],
+   "sub": ["-cropped", "-cropped", "-cropped", "-cropped", "-cropped", "-cropped"]
+  },
+  "opp3-s1.png": {
+   "idol": "【Fighting My Way】花海咲季",
+   "params": [878, 825, 1647],
+   "stamina": 38,
+   "percents": [100, 100, 100],
+   "items": ["共に戦うタオル", "悔しさの象徴", "-empty", "-empty"],
+   "main": ["絶対に負けない+", "みずたまりスキップ+", "準備運動+", "勢い任せ+", "楽観的+", "国民的アイドル+"],
+   "sub": ["-cropped", "-cropped", "-cropped", "-cropped", "-cropped", "-cropped"]
+  },
+  "opp3-s2.png": {
+   "idol": "【世界一可愛い私】藤田ことね",
+   "params": [942, 1327, 1130],
+   "stamina": 32,
+   "percents": [100, 100, 100],
+   "items": ["ピッグドリーム貯金箱", "873シューター", "手作りサブスク弁当", "-empty"],
+   "main": ["よそ見はダメ♪+", "みずたまりスキップ+", "手拍子+", "前途洋々", "ラブリーウインク", "200%スマイル+"],
+   "sub": ["-cropped", "-cropped", "-cropped", "-cropped", "-cropped", "-cropped"]
+  },
+  "opp3-s3.png": {
+   "idol": "【学園生活】雨夜燕",
+   "params": [100, 100, 100],
+   "stamina": 30,
+   "percents": [100, 100, 100],
+   "items": ["はばたくブローチ", "-empty", "-empty", "-empty"],
+   "main": ["プライドの塊", "イメージの基本", "メントレの基本", "アピールの基本", "-empty", "-empty"],
+   "sub": ["-empty", "-empty", "-empty", "-empty", "-empty", "-empty"]
+  }
+ }
+}
