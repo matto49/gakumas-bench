@@ -2,7 +2,8 @@ import { useState } from 'react'
 import type { CatalogCard } from '../lib/api'
 import { diffLines } from '../lib/textdiff'
 import type { CustomCard } from '../lib/guides'
-import { RECOMMEND, customLabel, hasCustomize, recommendOf, useSceneCustom } from './CustomStats'
+import { customLabel, hasCustomize, recommendOf, useSceneCustom } from './CustomStats'
+import { CustomizeSection } from './CardCustomize'
 import { spriteUrl, useLang, useTerms } from '../lib/catalog'
 import { CATEGORY_JA } from '../lib/game'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -65,9 +66,9 @@ export function CardTags({ id, c }: { id: string; c: CatalogCard }) {
 }
 
 /** 一张卡的详情：先只放未强化和 +（效果一样的档合成一格），++ / +++ 点「展开」再看；比上一档新增或改动的字用绿色标出来（逐字比，见 lib/textdiff）。
- * 下面列这张卡的定制方向（每张卡不一样）。current：牌组里这张卡的强化档（标「这张」）；customizes：这张卡做了的定制 [方向编号, 档]。
- * stats：这张卡的定制统计；不给时按页面声明的场景（CardScene：模式 + 偶像卡，默认 H.I.F）取对应模式的数据；场景是初时不出定制方向。给了就把「排行榜上的定制选择」放最上面，
- * 顺序固定：强化档效果在上，定制方向在下；有统计时定制方向标题下写一行「几份记录、几成做了定制、数据来源」，每档写选的比例，
+ * 下面列这张卡的定制方向（每张卡不一样，CardCustomize.tsx：每个方向一排「第 1 次 → 第 2 次 → …」，上面一条试算）。current：牌组里这张卡的强化档（标「这张」）；customizes：这张卡做了的定制 [方向编号, 次数]。
+ * stats：这张卡的定制统计；不给时按页面声明的场景（CardScene：模式 + 偶像卡，默认 H.I.F）取对应模式的数据；场景是初时不出定制方向。
+ * 顺序固定：强化档效果在上，定制方向在下；有统计时定制方向标题下写一行「几份记录、几成做了定制、数据来源」和常见方案，每档写选的比例，
  * 数据说得清时标「推荐定制」（规则见 CustomStats.recommendOf）。
  * 嵌在别的弹窗里时用 open 控制开关、不要直接卸载：直接卸载的话外层弹窗不知道里层已经关了，Esc 关不掉外层 */
 export function CardDetail({ id, c, onClose, open = true, current, customizes, stats: given }: { id: string; c: CatalogCard; onClose: () => void; open?: boolean; current?: number; customizes?: [string, number][]; stats?: CustomCard }) {
@@ -100,7 +101,6 @@ export function CardDetail({ id, c, onClose, open = true, current, customizes, s
   const showMore = toggled?.id === id ? toggled.v : current != null && more.some((g) => g.lvs.includes(current))
   const setShowMore = (v: boolean) => setToggled({ id, v })
   const rec = recommendOf(stats)
-  const recTiers = new Set((rec?.c ?? []).map(([k, lv]) => `${k}*${lv}`))
   const levelsBlock = (
       <>
         {levels.length === 1 && <p className="text-[12.5px] text-ink-3">这张卡不能强化。</p>}
@@ -157,50 +157,12 @@ export function CardDetail({ id, c, onClose, open = true, current, customizes, s
         </DialogHeader>
         {levelsBlock}
         {showCustom && c.custom && c.custom.dirs.length > 0 && (
-          <section>
-            <h3 className="mb-1.5 flex flex-wrap items-baseline gap-x-2 text-[13px] font-bold text-ink">
-              定制方向
-              <span className="text-[11.5px] font-normal text-ink-3">这张卡能选的 {c.custom.dirs.length} 个方向，合计最多定制 {c.custom.max} 次</span>
-            </h3>
-            {stats && (
-              <p className="mb-2 text-[12px] text-ink-2">
-                {source ? `${source}里` : '排行榜上'}带这张卡的 <b className="num text-ink">{stats.n}</b> 份记录，<b className="num text-ink">{Math.round(stats.share * 100)}%</b> 做了定制
-                <span className="text-ink-3">
-                  {!rec && stats.n < RECOMMEND.minN && ` · 记录不到 ${RECOMMEND.minN} 份，不给推荐`}
-                  {!rec && stats.n >= RECOMMEND.minN && stats.share >= RECOMMEND.minShare && ' · 选法分散，不给推荐'}
-                </span>
-              </p>
-            )}
-            <ul className="space-y-1.5">
-              {c.custom.dirs.map((d) => {
-                const got = have.get(d.id) ?? 0
-                return (
-                  <li key={d.id} className={cx('flex flex-wrap items-stretch gap-1.5 rounded-xl border p-2', got ? 'border-brand/50 bg-brand-tint' : 'border-line')}>
-                    {d.levels.map((l, n) => {
-                      const key = `${d.id}*${n + 1}`
-                      const pick = stats ? stats.tiers[key] ?? 0 : null
-                      const isRec = recTiers.has(key)
-                      return (
-                      <div key={n} className={cx('min-w-[120px] flex-1 rounded-lg px-2 py-1.5 text-[12.5px] leading-relaxed', got === n + 1 || isRec ? 'bg-brand-soft text-ink' : 'text-ink-2', isRec && 'ring-[1.5px] ring-brand ring-inset')}>
-                        <p className="mb-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-3">
-                          <span className="whitespace-nowrap">{d.levels.length > 1 ? `第 ${n + 1} 档` : '一档'} · {l.pp} P 点</span>
-                          {got === n + 1 && <span className="rounded-[3px] bg-brand-deep px-1 text-[10.5px] font-bold text-white">这张</span>}
-                          {isRec && <span className="rounded-[3px] bg-brand-deep px-1 text-[10.5px] font-bold whitespace-nowrap text-white">推荐定制</span>}
-                          {pick != null && <span className={cx('num ml-auto text-[11.5px] whitespace-nowrap', isRec ? 'font-bold text-brand-ink' : pick > 0 ? 'font-semibold text-ink-2' : 'text-ink-3')}>选 {Math.round(pick * 100)}%</span>}
-                        </p>
-                        <p className="whitespace-pre-line">{l.text}</p>
-                      </div>
-                      )
-                    })}
-                  </li>
-                )
-              })}
-            </ul>
+          <>
+            <CustomizeSection key={`${id}|${JSON.stringify(customizes ?? [])}`} c={c} stats={stats} source={source} have={have} current={current} />
             {unknown.length > 0 && (
-              <p className="mt-1.5 font-mono text-[11px] break-all text-ink-3">目录里没有的定制：{unknown.map(([k, n]) => `${k} ×${n}`).join('，')}</p>
+              <p className="-mt-2 font-mono text-[11px] break-all text-ink-3">目录里没有的定制：{unknown.map(([k, n]) => `${k} ×${n}`).join('，')}</p>
             )}
-            <p className="mt-1.5 text-[12px] text-ink-3">「+N」是在卡面数值上再加的量；同一方向有多档时，写的是到这一档为止的总量，不和前一档叠加。{current != null && !have.size && '这张卡没有做定制。'}</p>
-          </section>
+          </>
         )}
         {!c.custom && !!customizes?.length && (
           <p className="font-mono text-[11px] break-all text-ink-3">定制：{customizes.map(([k, n]) => `${k} ×${n}`).join('，')}</p>

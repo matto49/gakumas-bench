@@ -187,9 +187,11 @@ func overlay(name string, rows []row, t *trTable) []row {
 type texts struct {
 	value, permil, change map[string]string
 	memSuffix, customItem string
+	skillByEffect         map[string]string // 主数据没写说明的偶像卡能力（特训 / 才能开花），按效果类型写
 }
 
-var jaTexts = texts{value: growValueText, permil: growPermilText, change: growChangeText, memSuffix: "（回忆）", customItem: "定制 P 道具"}
+var jaTexts = texts{value: growValueText, permil: growPermilText, change: growChangeText, memSuffix: "（回忆）", customItem: "定制 P 道具",
+	skillByEffect: map[string]string{"IDOL_CARD_PRODUCE_CARD_CUSTOMIZE_ENABLE": "固有スキルカードがカスタマイズ可能になる"}}
 
 var zhTexts = texts{
 	value: map[string]string{
@@ -211,4 +213,5 @@ var zhTexts = texts{
 		"INITIAL_ADD": "训练开始时加入手牌", "PLAY_MOVE_POSITION_TYPE_CHANGE": "使用后去向变更",
 	},
 	memSuffix: "（回忆）", customItem: "定制 P 道具",
+	skillByEffect: map[string]string{"IDOL_CARD_PRODUCE_CARD_CUSTOMIZE_ENABLE": "固有技能卡可以定制"},
 }
