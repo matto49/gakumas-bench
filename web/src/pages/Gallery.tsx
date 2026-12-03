@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cx, Empty, ErrorState, PageHeader, Skeleton } from '../components/ui'
 
-/** 图鉴：每个偶像的立绘、偶像卡卡面（含「光景」换装卡面）、支援卡卡面、衣装、发型。
+/** 美术资源（原「图鉴」，路由 /gallery 不变）：每个偶像的立绘、偶像卡卡面（含「光景」换装卡面）、支援卡卡面、衣装、发型。
  * 数据 api/site/gallery（gkbench/gallery.py），图在 sprites/gallery/（gkmas-assets/tools/export_gallery.py 导出）。
  * 不选角色时是立绘墙；选了角色（?c=）按标签页看；点任何一张图放大，左右键翻。
  * 卡面是 9:16、支援卡 16:9（导出时已从游戏贴图的 1:2 / 2:1 拉回原比例） */
@@ -57,7 +57,7 @@ export function Gallery() {
   return (
     <div>
       <PageHeader
-        title="图鉴"
+        title="美术资源"
         sub={<>立绘、卡面、衣装和发型，从游戏资源里导出{total && <>：{total}</>}。点图放大，左右键翻页。</>}
         right={data?.source?.master_date && <span className="text-[12px] text-ink-3">游戏数据 {data.source.master_date}</span>}
       />

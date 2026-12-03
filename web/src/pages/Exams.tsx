@@ -431,7 +431,7 @@ function UploadGuide({ set }: { set: string }) {
         <p>
           一个 JSON 文件：偶像、哪场考试、牌组 <Code>deck_cards</Code>、P 道具 <Code>produce_item_ids</Code>、饮料 <Code>drink_ids</Code>、开局体力这些。
           <Code>gkbench example &gt; exam.json</Code> 给一份完整的例子，照着改；字段表在 <a href={FORMAT_DOC} {...ext} className={link}>格式说明</a>。
-          编号在 <a href={`${BASE}cards`} {...ext} className={link}>游戏资源一览</a> 查，
+          编号在 <a href={`${BASE}cards`} {...ext} className={link}>卡牌图鉴</a> 查，
           也可以拿 <a href={`${BASE}api/sets/${set}/problems`} {...ext} className={link}>这个集合现成的题</a>（JSON，每项的 <Code>archive.loadout</Code>）照着改。编号由服务器按内容算，不用自己算。
         </p>
         <h4 className="mt-3 mb-1 font-semibold text-ink">别的命令</h4>

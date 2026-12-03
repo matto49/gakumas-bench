@@ -7,7 +7,7 @@ import { AttrChip, CopyId, cx, Tip } from './ui'
 import { CardDetail, CardImage, Meta, RarityTag } from './CardDetail'
 import { ItemDetail } from './ItemDetail'
 
-/** 支援卡的格子和详情：游戏资源一览用。数据见 lib/supports.ts */
+/** 支援卡的格子和详情：卡牌图鉴用。数据见 lib/supports.ts */
 
 export function SupportThumb({ id, size = 56, className }: { id: string; size?: number; className?: string }) {
   return (

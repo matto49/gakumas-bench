@@ -13,8 +13,10 @@ const nav = [
   { to: '/guide', label: '偶像卡攻略' },
   // 算法排行和試験集合并成一项（2026-11-20）：这几条路径下都算在「算法排行」里，页内再用 BenchTabs 切换
   { to: '/sets', label: '算法排行', also: ['/exams', '/runs', '/compare'] },
-  { to: '/gallery', label: '图鉴' },
-  { to: '/cards', label: '游戏资源一览' },
+  // 12-03 改名（issue #7）：玩家查技能卡、偶像卡、回忆时找的是「图鉴」，原来叫「游戏资源一览」容易当成美术素材；
+  // 原来的「图鉴」放的是立绘、卡面、衣装，改叫「美术资源」。路由 /cards、/gallery 不变，旧链接照用
+  { to: '/cards', label: '卡牌图鉴' },
+  { to: '/gallery', label: '美术资源' },
   // 出牌助手和竞技场并成「游戏小助手」（2026-11-24），放最右；页内用 HelperTabs 切换
   { to: '/assist', label: '游戏小助手', also: ['/contest'] },
   // 「对比」不放导航：从复盘页的「和别的算法对比」进（/compare 路由还在）

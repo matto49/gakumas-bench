@@ -6,7 +6,7 @@ import { SupportDetail } from './SupportCard'
 import { IdolDetail } from './IdolCard'
 import { CardDetail } from './CardDetail'
 
-/** 在任何页面原地打开详情弹窗，不跳到游戏资源一览。
+/** 在任何页面原地打开详情弹窗，不跳到卡牌图鉴。
  * 支援卡目录（约 700 KB）只在第一次打开支援卡弹窗时取；之后浏览器缓存里有 */
 
 export function SupportPopup({ id, onClose }: { id: string; onClose: () => void }) {
