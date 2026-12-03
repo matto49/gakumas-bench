@@ -8,7 +8,7 @@ import { HomeHero } from '../components/HomeHero'
 import { HomeBackdrop } from '../components/HomeBackdrop'
 
 /** 首页：官方卡面头图（HomeHero，最新 SSR 偶像卡）→ 压在头图下沿的「现在」浮层；后面照一般攻略站的骨架排——现在（卡池活动、新卡、生日）→ 最近更新 → 强度榜 → 按模式 → 游戏资料 → 工具 → 关于本站。
- * 长期内容（完整强度榜、图鉴）首页只放入口；原来首页上的算法排行说明搬到 /about */
+ * 长期内容（完整强度榜、卡牌图鉴）首页只放入口；原来首页上的算法排行说明搬到 /about */
 export function Home() {
   const sets = useApi<SetInfo[]>('api/sets')
   const home = useApi<SiteHome>('api/site/home')
@@ -50,7 +50,7 @@ export function Home() {
         </section>
 
         <section className="mb-12">
-          <GuideTitle sub={<DataDate />} right={<MoreLink to="/cards">游戏资源一览</MoreLink>}>游戏资料</GuideTitle>
+          <GuideTitle sub={<DataDate />} right={<MoreLink to="/cards">卡牌图鉴</MoreLink>}>游戏资料</GuideTitle>
           <DataTiles />
         </section>
 

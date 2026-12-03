@@ -100,7 +100,7 @@
         --author <作者> --video <原视频> --out $GKBENCH_DATA/static/tiers
     # 支援卡缩略图（support-<编号>.webp）：gkmas-assets/tools/export_support_icons.py，导出后拷到 $GKBENCH_DATA/static/sprites/
 
-    # 支援卡目录（网页「游戏资源一览 · 支援卡」，接口 api/supports）：GKMS 的主数据没有支援卡技能和事件，
+    # 支援卡目录（网页「卡牌图鉴 · 支援卡」，接口 api/supports）：GKMS 的主数据没有支援卡技能和事件，
     # 改读完整主数据 gakumasu-diff（git clone https://github.com/vertesan/gakumasu-diff，YAML），中文取汉化数据；要 pyyaml
     .venv/bin/python -m gkbench.supports --master <gakumasu-diff> --translation <汉化数据>/data --out $GKBENCH_DATA/static/supports.json
     # 新支援卡的缩略图：gkmas-assets/tools/export_support_icons.py <gakumasu-diff>/SupportCard.yaml（清单旧了先 refresh_android_manifest.py）
@@ -110,7 +110,7 @@
     .venv/bin/python -m gkbench.homedata --out $GKBENCH_DATA/static/site/home.json
     # 新偶像的卡没有缩略图时：gkmas-assets/tools/export_bench_icons.py <只含新卡编号的 catalog.json>，转 96px webp 存 sprites/idol-<编号>.webp
 
-    # 图鉴（网页 /gallery，数据 api/site/gallery）：立绘、偶像卡卡面（含「光景」换装卡面）、支援卡卡面、衣装、发型。
+    # 美术资源（网页 /gallery，数据 api/site/gallery）：立绘、偶像卡卡面（含「光景」换装卡面）、支援卡卡面、衣装、发型。
     # 先从游戏资源导图（约 1,900 个资源包、180 MB，已导出的跳过）：
     #   (gkmas-assets venv) python tools/export_gallery.py $GKBENCH_DATA/static/sprites/gallery
     # 再生成目录（只列导出了图的条目；支援卡名字取 supports.json）：
@@ -136,6 +136,9 @@
     # 每档强化带体力消耗（up[档].stamina，先扣元气；force_stamina 直接扣体力，效果文字里本来就写「体力消費N」），不少卡强化只改体力消耗。
     # 目录里每张卡带它自己的定制方向（custom：各方向各档的 P 点和效果）；主数据没有定制的说明文字，
     # 数值类的按效果类型拼（cmd/catalog 的 growValueText），加 / 换效果的用那条效果自己的说明。
+    # 偶像卡带角色（chara）、实装顺序（rel：主数据 order 换算，越大越新）和实装日期（date：viewStartTime，初始卡等没有）；
+    # 顶层 charas 是有偶像卡的角色（按 Character.order）；回忆带所属剧本（scen：produceGroupIds → ProduceGroup.type）。
+    # 网页卡牌图鉴的「实装日期」排序、按偶像 / 按剧本筛选靠这几项，旧目录没有时按编号排、不出剧本筛选。
 
 线上 nginx 的 hiro 站点（443 那个 server 块）开了 gzip（JSON / JS / CSS），卡牌目录约 1 MB → 100 KB。
 

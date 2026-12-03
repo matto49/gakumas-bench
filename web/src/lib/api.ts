@@ -228,8 +228,8 @@ export type Job = { job: string; run: string; status: 'queued' | 'running' | 'do
 export type CardCustom = { max: number; dirs: { id: string; levels: { pp: number; text: string }[] }[] }
 /** own：专属（偶像卡 id，或 "char:" + 角色 id）；src "support"：支援卡带来的卡；ev：评价值（每档） */
 export type CatalogCard = { name: string; rarity: string; plan: string; category: string; asset?: string; up: Record<string, { name: string; text: string; stamina?: number; force_stamina?: number; ev?: number }>; custom?: CardCustom; unlock?: number; own?: string; src?: string }
-/** unlock：解锁 P 等级（技能卡、饮料才有；没有 = 不靠等级解锁） */
-export type CatalogThing = { name: string; rarity?: string; plan?: string; text?: string; asset?: string; unlock?: number }
+/** unlock：解锁 P 等级（技能卡、饮料才有；没有 = 不靠等级解锁）；scen：回忆能力属于哪些剧本（FIRST_STAR 初、NEXT_IDOL_AUDITION、HATSUBOSHI_IDOL_FESTIVAL，主数据没标的没有） */
+export type CatalogThing = { name: string; rarity?: string; plan?: string; text?: string; asset?: string; unlock?: number; scen?: string[] }
 /** 偶像卡：流派（style，如 EXAM_PARAMETER_BUFF）、初始 Vo/Da/Vi、成长率（千分比）、初始体力、固有技能卡和 P 道具（item_up 是特训后） */
 export type CatalogIdol = {
   name: string
@@ -244,6 +244,12 @@ export type CatalogIdol = {
   card2?: string
   item?: string
   item_up?: string
+  /** 角色（characterId） */
+  chara?: string
+  /** 实装顺序，越大越新（主数据 order 换算，不同稀有度之间也能比） */
+  rel?: number
+  /** 实装日期（日本时间）；初始卡等主数据没写的没有 */
+  date?: string
 }
 export type Catalog = {
   cards: Record<string, CatalogCard>
@@ -253,6 +259,8 @@ export type Catalog = {
   idols: Record<string, CatalogIdol>
   /** 回忆（memory_ability_ids）→ 效果文字 */
   memories?: Record<string, CatalogThing>
+  /** 有偶像卡的角色，按游戏里的顺序（名字跟着目录语言） */
+  charas?: { id: string; name: string }[]
 }
 
 /** /api/sets/{set}/problems 的一项：题模板（审查存档原样）+ 便于展示的字段 + 自测牌序的公开信息 */

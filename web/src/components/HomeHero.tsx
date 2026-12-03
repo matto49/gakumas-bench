@@ -55,7 +55,7 @@ export function HomeHero({ home }: { home: SiteHome | null }) {
             看角色强度榜 <ArrowRight size={16} aria-hidden />
           </Link>
           <Link to="/cards" className="inline-flex items-center rounded-full border-[1.5px] border-white/55 px-6 py-[10.5px] text-[15px] font-bold text-white backdrop-blur-sm transition-colors duration-150 hover:bg-white/10">
-            查游戏资料
+            查卡牌图鉴
           </Link>
         </div>
       </div>

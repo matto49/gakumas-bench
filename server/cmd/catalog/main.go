@@ -6,7 +6,8 @@
 // 输出
 //
 //	catalog.json       cards / drinks / items / enchants：编号 -> 日文名、稀有度、效果文字、小图名；卡带定制方向（custom）；
-//	                   idols：流派、初始参数和成长率、固有技能卡和 P 道具；memories：效果文字和图标（memicon-*）；
+//	                   idols：流派、初始参数和成长率、固有技能卡和 P 道具、角色、实装顺序（rel）和日期；
+//	                   charas：有偶像卡的角色（按游戏里的顺序）；memories：效果文字、图标（memicon-*）和所属剧本（scen）；
 //	                   卡和饮料带解锁 P 等级（unlock，0 省略）
 //	sprites/<asset>.png  96px 小图（只生成用得到的）
 package main
@@ -23,7 +24,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/image/draw"
 )
@@ -258,6 +261,9 @@ type Thing struct {
 	Text   string `json:"text,omitempty"`
 	Asset  string `json:"asset,omitempty"`
 	Unlock int    `json:"unlock,omitempty"` // 饮料的解锁 P 等级；P 道具主数据里没有这一项
+	// 回忆能力属于哪些剧本（MemoryAbility.produceGroupIds → ProduceGroup.type 去掉前缀：FIRST_STAR 初、NEXT_IDOL_AUDITION、
+	// HATSUBOSHI_IDOL_FESTIVAL）；主数据没标的（74 条旧词条）留空
+	Scen []string `json:"scen,omitempty"`
 }
 
 // 偶像卡（IdolCard）：流派、初始参数和成长率、固有技能卡和固有 P 道具
@@ -273,11 +279,52 @@ type Idol struct {
 	Card2   string `json:"card2,omitempty"`   // 第二张固有技能卡（secondProduceCardId，较新的偶像卡才有）
 	Item    string `json:"item,omitempty"`    // 固有 P 道具
 	ItemUp  string `json:"item_up,omitempty"` // 特训（潜在能力）后的 P 道具
+	Chara   string `json:"chara,omitempty"`   // 角色（characterId）
+	// 实装顺序：主数据 order（游戏图鉴「新しい順」的排序值，开头一位是稀有度）去掉稀有度那一位再倒过来，越大越新，
+	// 不同稀有度之间也能比。初始卡和部分活动卡没有 viewStartTime，只能靠它排
+	Rel  int64  `json:"rel,omitempty"`
+	Date string `json:"date,omitempty"` // 实装日期（viewStartTime，日本时间）；初始卡等主数据没写的留空
+}
+
+// 有偶像卡的角色，按游戏里的角色顺序（Character.order）
+type Chara struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 func num(r row, k string) int {
 	v, _ := r[k].(float64)
 	return int(v)
+}
+
+// 大整数字段：GKMS 主数据解出来是数字，gakumasu-diff 的 YAML 是字符串
+func bigNum(r row, k string) int64 {
+	switch v := r[k].(type) {
+	case float64:
+		return int64(v)
+	case string:
+		n, _ := strconv.ParseInt(v, 10, 64)
+		return n
+	}
+	return 0
+}
+
+var jst = time.FixedZone("JST", 9*3600)
+
+// 偶像卡 order → 实装顺序（越大越新）。order = 稀有度 1 位 + 发布序 5 位（越新越小）+ 角色 4 位 + 卡序 3 位
+func releaseRank(order int64) int64 {
+	if order <= 0 {
+		return 0
+	}
+	return 1_000_000_000_000 - order%1_000_000_000_000
+}
+
+func releaseDate(r row) string {
+	ms := bigNum(r, "viewStartTime")
+	if ms <= 0 {
+		return ""
+	}
+	return time.UnixMilli(ms).In(jst).Format("2006-01-02")
 }
 
 func resize(src, dst string, size int) error {
@@ -552,6 +599,10 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 		// H.I.F 专用的那些套了一层回合计时、说明里也没写效果类型：用游戏里的「计时效果」图标
 		return sprite("memicon-exam-exameffecttimer")
 	}
+	groupType := map[string]string{} // produce_group-003 → HATSUBOSHI_IDOL_FESTIVAL
+	for _, r := range rd("ProduceGroup") {
+		groupType[str(r, "id")] = short("PRODUCE_TYPE_", enumName(r, "type"))
+	}
 	memories := map[string]Thing{}
 	noIcon := 0
 	for _, r := range rd("MemoryAbility") {
@@ -562,6 +613,12 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 				plan = ""
 			}
 			m := Thing{Text: t, Rarity: short("SKILL_RARITY_", enumName(sk, "rarity")), Plan: plan, Asset: memIcon(sk)}
+			gs, _ := r["produceGroupIds"].([]any)
+			for _, g := range gs {
+				if typ := groupType[fmt.Sprint(g)]; typ != "" {
+					m.Scen = append(m.Scen, typ)
+				}
+			}
 			if m.Asset == "" {
 				noIcon++
 			}
@@ -569,8 +626,10 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 		}
 	}
 	chars := map[string]string{}
+	charOrder := map[string]int{}
 	for _, r := range rd("Character") {
 		chars[str(r, "id")] = str(r, "lastName") + str(r, "firstName")
+		charOrder[str(r, "id")] = num(r, "order")
 	}
 	idols := map[string]Idol{}
 	for _, r := range rd("IdolCard") {
@@ -580,8 +639,26 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 			Params:  [3]int{num(r, "produceVocal"), num(r, "produceDance"), num(r, "produceVisual")},
 			Growth:  [3]int{num(r, "produceVocalGrowthRatePermil"), num(r, "produceDanceGrowthRatePermil"), num(r, "produceVisualGrowthRatePermil")},
 			Stamina: num(r, "produceStamina"), Card: str(r, "produceCardId"), Card2: str(r, "secondProduceCardId"),
-			Item: str(r, "beforeProduceItemId"), ItemUp: str(r, "afterProduceItemId")}
+			Item: str(r, "beforeProduceItemId"), ItemUp: str(r, "afterProduceItemId"),
+			Chara: str(r, "characterId"), Rel: releaseRank(bigNum(r, "order")), Date: releaseDate(r)}
 	}
+	var charas []Chara
+	for id := range chars {
+		has := false
+		for _, d := range idols {
+			has = has || d.Chara == id
+		}
+		if has {
+			charas = append(charas, Chara{ID: id, Name: chars[id]})
+		}
+	}
+	sort.Slice(charas, func(i, j int) bool {
+		a, b := charas[i].ID, charas[j].ID
+		if charOrder[a] != charOrder[b] {
+			return charOrder[a] < charOrder[b]
+		}
+		return a < b
+	})
 	// 持续效果：P 道具的效果用道具名，回忆的效果用卡名，其余用效果文字
 	itemRe := regexp.MustCompile(`p_item_effect_([0-9]+-[0-9]+-[0-9]+-[0-9]+)`)
 	memRe := regexp.MustCompile(`hif_memory-(p_card-[0-9a-z_-]+?)-enc`)
@@ -604,7 +681,7 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 	}
 
 	doc := map[string]any{"schema": "gkbench.catalog.v1", "cards": cards, "drinks": drinks, "items": items,
-		"enchants": enchants, "idols": idols, "memories": memories}
+		"enchants": enchants, "idols": idols, "memories": memories, "charas": charas}
 	info := fmt.Sprintf("回忆 %d（没图标 %d）；能定制的卡 %d；目录：卡 %d、饮料 %d、P 道具 %d、持续效果 %d、偶像 %d",
 		len(memories), noIcon, nCustom, len(cards), len(drinks), len(items), len(enchants), len(idols))
 	return doc, info

@@ -1,4 +1,4 @@
-"""支援卡目录：从完整主数据（gakumasu-diff，YAML）生成网页「游戏资源一览 · 支援卡」用的 JSON。
+"""支援卡目录：从完整主数据（gakumasu-diff，YAML）生成网页「卡牌图鉴 · 支援卡」用的 JSON。
 
     python -m gkbench.supports --master ~/github/_ext/gakumasu-diff \\
         --translation ~/github/_ext/gakumas-master-translation/data --out $GKBENCH_DATA/static/supports.json

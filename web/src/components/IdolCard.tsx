@@ -1,10 +1,11 @@
 import type { Catalog, CatalogIdol, CatalogThing } from '../lib/api'
 import { spriteUrl, useTerms } from '../lib/catalog'
+import { SCENARIO } from '../lib/game'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { AttrChip, CopyId, cx, IdolThumb } from './ui'
 import { CardImage, Meta, RarityTag } from './CardDetail'
 
-/** 偶像卡的格子和详情：游戏资源一览用。数据是 catalog.json 的 idols（流派、初始参数、成长率、固有技能卡和 P 道具） */
+/** 偶像卡的格子和详情：卡牌图鉴用。数据是 catalog.json 的 idols（流派、初始参数、成长率、固有技能卡和 P 道具） */
 
 /** 成长率千分比 → 「20%」「4.5%」 */
 const rate = (permil: number) => `${permil % 10 === 0 ? permil / 10 : (permil / 10).toFixed(1)}%`
@@ -53,8 +54,9 @@ function ThingIcon({ t, size }: { t?: CatalogThing; size: number }) {
   )
 }
 
-/** 资源一览里的一格。整格点开详情；编号的复制按钮单独可点 */
-export function IdolTile({ id, d, cat, onOpen }: { id: string; d: CatalogIdol; cat: Catalog; onOpen: () => void }) {
+/** 卡牌图鉴里的一格。整格点开详情；编号的复制按钮单独可点 */
+/** sub：另一种语言的卡名（中文界面下是日文原文），小字放在名字下面 */
+export function IdolTile({ id, d, cat, onOpen, sub }: { id: string; d: CatalogIdol; cat: Catalog; onOpen: () => void; sub?: string }) {
   const card = d.card ? cat.cards[d.card] : undefined
   const item = d.item ? cat.items[d.item] : undefined
   return (
@@ -67,6 +69,7 @@ export function IdolTile({ id, d, cat, onOpen }: { id: string; d: CatalogIdol; c
               {d.name}
             </button>
           </h3>
+          {sub && sub !== d.name && <p lang="ja" className="truncate text-[11.5px] text-ink-3" title={sub}>{sub}</p>}
           <div className="mt-1"><IdolTags d={d} /></div>
         </div>
       </div>
@@ -87,7 +90,10 @@ export function IdolTile({ id, d, cat, onOpen }: { id: string; d: CatalogIdol; c
           </span>
         </span>
       </div>
-      <CopyId id={id} className="relative z-10 self-start" />
+      <div className="flex items-center justify-between gap-2">
+        <CopyId id={id} className="relative z-10" />
+        {d.date && <span className="num shrink-0 text-[11.5px] text-ink-3" title="实装日期（日本时间）">{d.date} 实装</span>}
+      </div>
     </article>
   )
 }
@@ -182,6 +188,7 @@ export function MemoryTile({ id, d }: { id: string; d: CatalogThing }) {
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <RarityTag r={d.rarity} />
           <Meta>{d.plan ? (terms.plan[d.plan] ?? d.plan) : '通用'}</Meta>
+          {d.scen?.map((s) => <Meta key={s}>{SCENARIO[s] ?? s}</Meta>)}
           <CopyId id={id} className="min-w-0" />
         </div>
       </div>
