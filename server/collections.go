@@ -268,12 +268,12 @@ func (s *Store) sceneCounts(set string) map[string]map[string]int {
 	return out
 }
 
-// algosOf 这个集合上跑过的算法（不含理论上限），按名字去重
+// algosOf 这个集合上跑过的算法（不含理论上限和网站上不展示的看牌序算法），按名字去重
 func (s *Store) algosOf(set string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, info := range s.Runs(set) {
-		if privileged(info) {
+		if privileged(info) || hiddenOnSite(info) {
 			continue
 		}
 		l, _ := info["label"].(string)

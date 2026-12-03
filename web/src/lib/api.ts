@@ -98,7 +98,7 @@ export type Row = {
   groups?: Record<string, Group>
   engine: Engine
   about?: AlgoDoc
-  /** 在真实牌局上搜索、等于知道之后抽什么的算法（游戏官方 AI）：看牌序，但照常排名 */
+  /** 知道牌序的算法（表头 sees_seed、说明 sees=seed 或内置说明看牌序，服务器 seesSeedInfo 算）：网页上不展示，游戏官方 AI 例外，见 seesSeed() */
   sees_seed?: boolean
   /** 评测机在固定的一台 Mac 上跑的提交：耗时互相可比 */
   fixed_machine?: boolean

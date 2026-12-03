@@ -30,7 +30,7 @@ type Row struct {
 	Kind            string            `json:"kind"`
 	Params          any               `json:"params,omitempty"`
 	Privileged      bool              `json:"privileged"`
-	SeesSeed        bool              `json:"sees_seed,omitempty"` // 看牌序但照常排名（游戏官方 AI）
+	SeesSeed        bool              `json:"sees_seed,omitempty"` // 知道牌序（网页上除游戏官方 AI 外都不展示，见 hiddenOnSite）
 	BudgetS         any               `json:"step_seconds"`
 	N               int               `json:"n"`
 	Problems        int               `json:"problems"`
@@ -287,10 +287,7 @@ func (s *Store) leaderboardUncached(set, base, group, kind, scope string) ([]Row
 		row.Uploader, _ = r.info["by"].(string)
 		row.Kind, _ = r.info["kind"].(string)
 		row.Params = r.info["params"]
-		row.SeesSeed, _ = r.info["sees_seed"].(bool)
-		if r.info["sees"] == "seed" { // 算法说明里自己写了看牌序（如从画面反推种子的 UIHorizon）
-			row.SeesSeed = true
-		}
+		row.SeesSeed = seesSeedInfo(r.info) // 表头 sees_seed、说明 sees=seed（如从画面反推种子的 UIHorizon）或内置说明看牌序
 		row.About = algoDoc(r.info)
 		row.Family = familyOf(r.info)
 		if n, _ := r.info["family_name"].(string); cleanFamilyName(n) != "" {
@@ -438,15 +435,16 @@ func rulesOf(info map[string]any) string {
 	return ""
 }
 
-// mergeKey：同一个算法 = 评测种类、算法、参数、每步预算、提交人、来源、理论上限与否、规则版本都相同。
-// 规则版本不同的成绩不能直接比，不合并。
+// mergeKey：同一个算法 = 评测种类、算法、参数、每步预算、提交人、来源、理论上限与否、规则版本、看不看牌序都相同。
+// 规则版本不同的成绩不能直接比，不合并。看牌序的和只看画面的也不合并（同一个算法名下两种都传过时，
+// 合成一行后表头取最新那次，看牌序那些局会跟着进只看画面的行，网页按表头过滤就漏了）
 func mergeKey(info map[string]any) string {
 	rules := any(nil)
 	if e, ok := info["engine"].(map[string]any); ok {
 		rules = e["rules_version"]
 	}
 	b, _ := json.Marshal([]any{info["kind"], info["algo"], info["label"], info["params"], info["step_seconds"],
-		info["by"], info["mode"], privileged(info), rules, info["fixed_machine"] == true})
+		info["by"], info["mode"], privileged(info), rules, info["fixed_machine"] == true, seesSeedInfo(info)})
 	return string(b)
 }
 

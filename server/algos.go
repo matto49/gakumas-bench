@@ -218,3 +218,22 @@ func withAbout(h map[string]any, about any) {
 		}
 	}
 }
+
+// seesSeedInfo 这次运行的算法知道牌序：表头 sees_seed（游戏官方 AI）、提交人在说明里写了 sees=seed（从画面反推种子的），
+// 或内置说明标了看牌序（理论上限）
+func seesSeedInfo(info map[string]any) bool {
+	if v, _ := info["sees_seed"].(bool); v {
+		return true
+	}
+	if info["sees"] == "seed" {
+		return true
+	}
+	d := algoDoc(info)
+	return d != nil && d.Sees == "seed"
+}
+
+// hiddenOnSite 网站上不展示的算法（12-02 用户定）：看牌序的都不展示，游戏官方 AI 例外、留着当参照（12-03）。
+// 理论上限另算（只当分母），调用方自己处理。网页 web/src/lib/api.ts 的 seesSeed() 是同一条规则
+func hiddenOnSite(info map[string]any) bool {
+	return seesSeedInfo(info) && algoName(info) != "official-ai"
+}

@@ -73,13 +73,16 @@ export function Leaderboard() {
   const me = useApi<{ user: string }>('api/me')
   // 排行只看每题 32 种随机牌序的成绩；?kind=legacy 是旧版评测。以前的 ?kind=fixed（每题几种牌序、本地跑完上传）不再单列排行，旧链接落回默认
   const kind: Kind = q.get('kind') === 'legacy' ? 'legacy' : 'template'
-  const base = q.get('base') ?? ''
+  const rawBase = q.get('base') ?? ''
   // 范围：缺省按集合的核心题单（服务器定题和每题牌序数）；all 看全部题 × 32
   const scope = q.get('scope') === 'all' ? 'all' : ''
   const group = q.get('group') ?? ''
-  const sort = ((q.get('sort') as SortKey) || 'oracle') as SortKey
+  const lb = useApi<Row[]>(set ? `api/leaderboard?set=${encodeURIComponent(set)}&kind=${kind}&base=${encodeURIComponent(rawBase)}&group=${encodeURIComponent(group)}&scope=${scope}` : null)
+  // 链接里的基准是不展示的看牌序算法时当没选（下拉里本来就没有它），免得表头写出它的名字
+  const base = rawBase && (lb.data ?? []).some((r) => !r.privileged && seesSeed(r) && (r.label === rawBase || r.run === rawBase || r.runs?.includes(rawBase))) ? '' : rawBase
+  const urlSort = ((q.get('sort') as SortKey) || 'oracle') as SortKey
+  const sort: SortKey = urlSort === 'base' && !base ? 'oracle' : urlSort
   const dir = (q.get('dir') as 'asc' | 'desc') ?? (sort === 'p50' || sort === 'label' ? 'asc' : 'desc')
-  const lb = useApi<Row[]>(set ? `api/leaderboard?set=${encodeURIComponent(set)}&kind=${kind}&base=${encodeURIComponent(base)}&group=${encodeURIComponent(group)}&scope=${scope}` : null)
 
   const update = (patch: Record<string, string>) => {
     const n = new URLSearchParams(q)
