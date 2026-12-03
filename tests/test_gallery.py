@@ -162,3 +162,19 @@ def test_extra_backgrounds_and_items(extra_world):
         {"id": "item_gacha-coin-continuous-001", "kind": "gasha", "rarity": "SSR", "name": {"ja": "コインA"}, "desc": {"ja": ""}, "also": [{"ja": "コインB"}]},
         {"id": "item_commu-dearness-key-shro", "kind": "story", "rarity": "SR", "name": {"ja": "広との記録の鍵", "zh": "广的记录之钥"},
          "desc": {"ja": "鍵", "zh": "钥匙"}, "char": "shro"}]
+
+
+def test_extra_file_names_match_exactly(extra_world):
+    """线上是 Linux，文件名分大小写；macOS 本机不分。主数据 assetId 偶有大写（item_memory-Inherit），
+    导出的图是小写：道具按小写找图、id 也写小写；判断图在不在按文件名逐字比，本机生成也不会列出线上 404 的条目"""
+    from gkbench.gallery import build_extra
+    m, t, img = extra_world
+    write(m, "Item", [
+        {"id": "item_memory-inherit", "name": "メモリー合成チケット", "assetId": "item_memory-Inherit", "type": "ItemType_Default",
+         "rarity": "ItemRarity_Ssr", "characterId": "", "description": "", "order": 1}])
+    write(m, "MeishiIllustrationAsset", [
+        {"id": "pict-icon-0002", "type": "MeishiIllustrationType_PictoIcon", "name": "スター", "order": 1}])
+    touch(img, "item/item_memory-inherit.webp", "part/PICT-icon-0002.webp")
+    g = build_extra(m, t, img)
+    assert [x["id"] for x in g["items"]] == ["item_memory-inherit"]
+    assert g["parts"] == []

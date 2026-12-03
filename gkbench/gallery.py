@@ -181,7 +181,15 @@ def bg_place(place: str, cname) -> tuple[str, list[str]]:
 
 
 def build_extra(master: Path, translation: Path | None, images: Path) -> dict:
-    have = lambda p: (images / p).exists()  # noqa: E731
+    # 判断图在不在按文件名逐字比：线上 Linux 分大小写，macOS 本机不分，用 exists() 在本机会列出线上 404 的条目
+    names: dict[str, set[str]] = {}
+
+    def have(p: str) -> bool:
+        d, _, f = p.rpartition("/")
+        if d not in names:
+            names[d] = {x.name for x in (images / d).iterdir()} if (images / d).is_dir() else set()
+        return f in names[d]
+
     zc = _zh(translation, "Character")
     jc = {c["id"]: f'{c.get("lastName", "")}{c.get("firstName", "")}' for c in _yaml(master, "Character")}
     cname = lambda c: (zc.get(c, {}).get("lastName", "") + zc.get(c, {}).get("firstName", "")) or jc.get(c) or c  # noqa: E731
@@ -247,7 +255,7 @@ def build_extra(master: Path, translation: Path | None, images: Path) -> dict:
     zt = _zh(translation, "Item")
     items: dict[str, dict] = {}
     for r in sorted(_yaml(master, "Item"), key=_order):
-        a = r.get("assetId")
+        a = (r.get("assetId") or "").lower()  # 资源包名和导出的图都是小写，主数据偶有大写（item_memory-Inherit）
         if not a or not have(f"item/{a}.webp"):
             continue
         name = _bi(r.get("name", ""), zt.get(r["id"], {}).get("name"))
