@@ -92,3 +92,73 @@ def test_supports_costumes_heads(world):
     assert [c["id"] for c in g["costumes"]] == ["shro-schl-0000", "shro-cstm-0119"]
     assert g["heads"] == [{"id": "costume_head_shro-hair-0001", "char": "shro", "name": {"ja": "いつもの髪型", "zh": "日常发型"},
                            "desc": {"ja": "最初から所持", "zh": "初始持有"}}]
+
+
+@pytest.fixture
+def extra_world(world):
+    m, t, img, _ = world
+    write(m, "MeishiBaseAsset", [
+        {"id": "shro-birthday-01", "name": "メクルメ", "meishiBaseAssetType": "MeishiBaseAssetType_CommonBackground", "order": 2},
+        {"id": "shro-001", "name": "マスターアチーブメント 広", "meishiBaseAssetType": "MeishiBaseAssetType_CommonBackground", "order": 1},
+        {"id": "master-ranking-01-shro-01", "name": "フレーム", "meishiBaseAssetType": "MeishiBaseAssetType_Frame", "order": 3},
+        {"id": "story-bg-dormitory-shroroom-00-noon", "name": "コミュ背景", "meishiBaseAssetType": "MeishiBaseAssetType_StoryBackground", "order": 4},
+        {"id": "all-live-01", "name": "MOIW2025記念", "meishiBaseAssetType": "MeishiBaseAssetType_Other", "order": 5},
+        {"id": "hski-birthday-01", "name": "未导出", "meishiBaseAssetType": "MeishiBaseAssetType_CommonBackground", "order": 6}])
+    zh(t, "MeishiBaseAsset", [{"id": "all-live-01", "name": "MOIW2025纪念"}])
+    write(m, "MeishiIllustrationAsset", [
+        {"id": "badge-producerranking_001-shro_01", "type": "MeishiIllustrationType_Badge", "name": "Pランキング", "order": 1},
+        {"id": "sd-shro-01", "type": "MeishiIllustrationType_Sdcharacter", "name": "SD 広", "order": 9},
+        {"id": "pict-icon-0001", "type": "MeishiIllustrationType_PictoIcon", "name": "ハート", "order": 5}])
+    write(m, "Item", [
+        {"id": "item_commu-dearness-key-shro", "name": "広との記録の鍵", "assetId": "item_commu-dearness-key-shro", "type": "ItemType_DearnessStoryUnlock",
+         "rarity": "ItemRarity_Sr", "characterId": "shro", "description": "鍵", "order": 3},
+        {"id": "item_gacha-coin-continuous-001", "name": "コインA", "assetId": "item_gacha-coin-continuous-001", "type": "ItemType_GashaTicket",
+         "rarity": "ItemRarity_Ssr", "characterId": "", "description": "", "order": 1},
+        {"id": "item_gacha-coin-continuous-002", "name": "コインB", "assetId": "item_gacha-coin-continuous-001", "type": "ItemType_GashaTicket",
+         "rarity": "ItemRarity_Ssr", "characterId": "", "description": "", "order": 2},
+        {"id": "item-piece-idol_shro-1-000", "name": "広のピース", "assetId": "", "type": "ItemType_IdolCardPiece", "rarity": "ItemRarity_R",
+         "characterId": "", "description": "", "order": 0}])
+    zh(t, "Item", [{"id": "item_commu-dearness-key-shro", "name": "广的记录之钥", "description": "钥匙"}])
+    touch(img, "meishi/shro-birthday-01.webp", "meishi/shro-001.webp", "meishi/master-ranking-01-shro-01.webp",
+          "meishi/story-bg-dormitory-shroroom-00-noon.webp", "meishi/all-live-01.webp",
+          "part/badge-producerranking_001-shro_01.webp", "part/sd-shro-01.webp", "part/pict-icon-0001.webp",
+          "bg/dormitory-shroroom-00-noon.webp", "bg/dormitory-ttmr-hmszroom-01-night.webp", "bg/outschool-kcnahouse-kitchen-00-noon.webp",
+          "bg/other-mystery-place-00-evening.webp",
+          "item/item_commu-dearness-key-shro.webp", "item/item_gacha-coin-continuous-001.webp")
+    return m, t, img
+
+
+def test_extra_meishi_and_parts(extra_world):
+    from gkbench.gallery import build_extra
+    m, t, img = extra_world
+    g = build_extra(m, t, img)
+    assert g["format"] == "gkbench.gallery-extra.v1"
+    ms = {x["id"]: x for x in g["meishi"]}
+    # 名片底图：生日的单独一类、带角色；交流背景那类和剧情背景是同一张图，不在这里重复列；没导出图的不列
+    assert set(ms) == {"shro-birthday-01", "shro-001", "master-ranking-01-shro-01", "all-live-01"}
+    assert ms["shro-birthday-01"] == {"id": "shro-birthday-01", "kind": "birthday", "char": "shro", "name": {"ja": "メクルメ"}}
+    assert ms["shro-001"]["kind"] == "common" and ms["master-ranking-01-shro-01"]["kind"] == "frame"
+    assert ms["all-live-01"] == {"id": "all-live-01", "kind": "other", "name": {"ja": "MOIW2025記念", "zh": "MOIW2025纪念"}}
+    assert [x["id"] for x in g["meishi"]] == ["shro-birthday-01", "shro-001", "all-live-01", "master-ranking-01-shro-01"]
+    # 部件：按种类排（Q 版在前、徽章最后），同种类按 order
+    assert [(x["id"], x["kind"]) for x in g["parts"]] == [("sd-shro-01", "sd"), ("pict-icon-0001", "picto"), ("badge-producerranking_001-shro_01", "badge")]
+    assert g["parts"][0]["char"] == "shro" and "char" not in g["parts"][1]
+
+
+def test_extra_backgrounds_and_items(extra_world):
+    from gkbench.gallery import build_extra
+    m, t, img = extra_world
+    g = build_extra(m, t, img)
+    bg = {x["id"]: x for x in g["backgrounds"]}
+    # 剧情背景：地点译成中文，带角色、时段、能不能做名片底图；不认识的地点保留原文
+    assert bg["dormitory-shroroom-00-noon"] == {"id": "dormitory-shroroom-00-noon", "area": "dormitory", "place": "篠泽广的房间", "time": "noon",
+                                                "chars": ["shro"], "meishi": True}
+    assert bg["dormitory-ttmr-hmszroom-01-night"]["chars"] == ["ttmr", "hmsz"]
+    assert bg["dormitory-ttmr-hmszroom-01-night"]["variant"] == 2 and "meishi" not in bg["dormitory-ttmr-hmszroom-01-night"]
+    assert bg["outschool-kcnahouse-kitchen-00-noon"]["place"] == "kcna家 · 厨房"  # 没有中文名的角色用编号
+    assert bg["other-mystery-place-00-evening"]["place"] == "mystery-place" and bg["other-mystery-place-00-evening"]["time"] == "evening"
+    # 道具：一个图一条（共用图的取 order 最前那个，记下另外几个名字）；没有图的（偶像的碎片）不列
+    assert g["items"] == [
+        {"id": "item_gacha-coin-continuous-001", "kind": "gasha", "rarity": "SSR", "name": {"ja": "コインA"}, "desc": {"ja": ""}, "also": [{"ja": "コインB"}]},
+        {"id": "item_commu-dearness-key-shro", "kind": "story", "rarity": "SR", "name": {"ja": "広との記録の鍵", "zh": "广的记录之钥"},
+         "desc": {"ja": "鍵", "zh": "钥匙"}, "char": "shro"}]
