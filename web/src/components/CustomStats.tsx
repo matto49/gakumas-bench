@@ -59,13 +59,14 @@ export function recommendOf(s?: CustomCard) {
   return top && top.share / s.share >= RECOMMEND.minTop ? top : null
 }
 
-/** 一种定制（方向编号, 档）→ 短名和完整效果。短名取效果第一行「：」前面的部分（「持续效果+：在之后的…」→「持续效果+」），多档的方向后面写第几档 */
+/** 一种定制（方向编号, 次数）→ 短名和完整效果。短名取效果第一行「：」前面的部分（「持续效果+：在之后的…」→「持续效果+」），
+ * 多档的方向后面写定制了几次（「元气+8（2 次）」= 这个方向定制 2 次，合计元气+8） */
 export function customLabel(c: CatalogCard | undefined, dir: string, lv: number) {
   const d = c?.custom?.dirs.find((x) => x.id === dir)
   const text = d?.levels[lv - 1]?.text ?? dir
   const first = text.split('\n')[0]
   const i = first.indexOf('：')
-  const short = (i > 0 ? first.slice(0, i) : first) + (d && d.levels.length > 1 ? ` · ${lv} 档` : '')
+  const short = (i > 0 ? first.slice(0, i) : first) + (d && d.levels.length > 1 ? `（${lv} 次）` : '')
   return { short, text, detail: i > 0 ? text.slice(text.indexOf('：') + 1).replace(/\n/g, '') : '' }
 }
 const comboShort = (c: CatalogCard | undefined, combo: [string, number][]) => combo.map(([k, lv]) => customLabel(c, k, lv).short).join(' + ')

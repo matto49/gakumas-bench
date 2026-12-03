@@ -139,6 +139,8 @@
     # 偶像卡带角色（chara）、实装顺序（rel：主数据 order 换算，越大越新）和实装日期（date：viewStartTime，初始卡等没有）；
     # 顶层 charas 是有偶像卡的角色（按 Character.order）；回忆带所属剧本（scen：produceGroupIds → ProduceGroup.type）。
     # 网页卡牌图鉴的「实装日期」排序、按偶像 / 按剧本筛选靠这几项，旧目录没有时按编号排、不出剧本筛选。
+    # 偶像卡带特训（limit，IdolCardLevelLimitStatusUp / IdolCardLevelLimitProduceSkill，到这张卡的 maxIdolCardLevelLimitRank 为止）和
+    # 才能开花（potential，IdolCardPotential / IdolCardPotentialProduceSkill）每一阶段新加的量；params / growth / stamina 仍是原值（特训 0、才能开花 0）。
 
 线上 nginx 的 hiro 站点（443 那个 server 块）开了 gzip（JSON / JS / CSS），卡牌目录约 1 MB → 100 KB。
 

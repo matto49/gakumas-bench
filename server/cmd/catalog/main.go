@@ -278,12 +278,37 @@ type Idol struct {
 	Card    string `json:"card,omitempty"`    // 固有技能卡
 	Card2   string `json:"card2,omitempty"`   // 第二张固有技能卡（secondProduceCardId，较新的偶像卡才有）
 	Item    string `json:"item,omitempty"`    // 固有 P 道具
-	ItemUp  string `json:"item_up,omitempty"` // 特训（潜在能力）后的 P 道具
+	ItemUp  string `json:"item_up,omitempty"` // 才能开花换过之后的 P 道具（Potential 里 INITIAL_PRODUCE_ITEM_CHANGE 那一阶段起）
 	Chara   string `json:"chara,omitempty"`   // 角色（characterId）
 	// 实装顺序：主数据 order（游戏图鉴「新しい順」的排序值，开头一位是稀有度）去掉稀有度那一位再倒过来，越大越新，
 	// 不同稀有度之间也能比。初始卡和部分活动卡没有 viewStartTime，只能靠它排
 	Rel  int64  `json:"rel,omitempty"`
 	Date string `json:"date,omitempty"` // 实装日期（viewStartTime，日本时间）；初始卡等主数据没写的留空
+	// 上面的参数、成长率、体力都是主数据 IdolCard 的原值 = 特训 0、才能开花 0。
+	// Limit[i] 是特训 i+1 阶段（IdolCardLevelLimitStatusUp + IdolCardLevelLimitProduceSkill，只到这张卡的 maxIdolCardLevelLimitRank），
+	// Potential[i] 是才能开花 i+1 阶段（IdolCardPotential + IdolCardPotentialProduceSkill）。每阶段只写这一阶段新加的，网页按阶段累加
+	// （做法同 GKMS produce/hif_start.py 的 base：原值 + 不超过所在阶段的各行相加）
+	Limit     []IdolStage `json:"limit,omitempty"`
+	Potential []IdolStage `json:"potential,omitempty"`
+}
+
+// 特训 / 才能开花的一个阶段
+type IdolStage struct {
+	Params  *[3]int     `json:"p,omitempty"`      // Vo / Da / Vi 初始值加多少（特训）
+	Growth  *[3]int     `json:"g,omitempty"`      // Vo / Da / Vi 成长率加多少，千分比（才能开花）
+	Stamina int         `json:"st,omitempty"`     // 初始体力加多少
+	Card    bool        `json:"card,omitempty"`   // 固有技能卡强化（LEVEL_LIMIT PRODUCE_CARD_UPGRADE）
+	Card2   bool        `json:"card2,omitempty"`  // 第二张固有技能卡强化
+	Item    bool        `json:"item,omitempty"`   // 固有 P 道具换成 item_up
+	Illust  bool        `json:"illust,omitempty"` // 卡面换成特训后的（isIllustrationChange）
+	Skills  []IdolSkill `json:"skills,omitempty"` // 这一阶段得到或升级的能力（同一 id 后面阶段的等级更高，取代前面的）
+	Other   []string    `json:"other,omitempty"`  // 目录还不认识的效果类型，原样写出来，免得悄悄丢掉
+}
+
+// 一条能力：K 是能力编号去掉公共前缀（同一 K 在后面阶段出现 = 升级，取代前面的），Text 是说明
+type IdolSkill struct {
+	K    string `json:"k"`
+	Text string `json:"text"`
 }
 
 // 有偶像卡的角色，按游戏里的角色顺序（Character.order）
@@ -631,9 +656,11 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 		chars[str(r, "id")] = str(r, "lastName") + str(r, "firstName")
 		charOrder[str(r, "id")] = num(r, "order")
 	}
+	stages := idolStages(rd, tx)
 	idols := map[string]Idol{}
 	for _, r := range rd("IdolCard") {
-		idols[str(r, "id")] = Idol{Name: fmt.Sprintf("【%s】%s", str(r, "name"), chars[str(r, "characterId")]),
+		limit, potential := stages.of(r)
+		idols[str(r, "id")] = Idol{Limit: limit, Potential: potential, Name: fmt.Sprintf("【%s】%s", str(r, "name"), chars[str(r, "characterId")]),
 			Rarity: short("IDOL_CARD_RARITY_", enumName(r, "rarity")), Plan: short("PRODUCE_PLAN_TYPE_", enumName(r, "planType")),
 			Style:   short("PRODUCE_EXAM_EFFECT_TYPE_", enumName(r, "examEffectType")),
 			Params:  [3]int{num(r, "produceVocal"), num(r, "produceDance"), num(r, "produceVisual")},
@@ -685,4 +712,152 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 	info := fmt.Sprintf("回忆 %d（没图标 %d）；能定制的卡 %d；目录：卡 %d、饮料 %d、P 道具 %d、持续效果 %d、偶像 %d",
 		len(memories), noIcon, nCustom, len(cards), len(drinks), len(items), len(enchants), len(idols))
 	return doc, info
+}
+
+func enumNum(r row, k string) int {
+	if m, ok := r[k].(map[string]any); ok {
+		if f, ok := m["number"].(float64); ok {
+			return int(f)
+		}
+	}
+	return 0
+}
+
+func enumNames(r row, k string) []string {
+	xs, _ := r[k].([]any)
+	var out []string
+	for _, x := range xs {
+		if m, ok := x.(map[string]any); ok {
+			if s, _ := m["name"].(string); s != "" {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+type stageTables struct {
+	limit, potential       map[string]map[int]row // 表编号 → 阶段 → 行
+	limitSkills, potSkills map[string]map[int][]row
+	skillText              map[string]string // 能力编号#等级 → 说明
+	skillEffect            map[string]string // 能力编号#等级 → 第一条效果的类型
+	tx                     texts
+}
+
+func groupRank(rows []row) map[string]map[int]row {
+	m := map[string]map[int]row{}
+	for _, r := range rows {
+		id := str(r, "id")
+		if m[id] == nil {
+			m[id] = map[int]row{}
+		}
+		m[id][enumNum(r, "rank")] = r
+	}
+	return m
+}
+
+func groupRankList(rows []row) map[string]map[int][]row {
+	m := map[string]map[int][]row{}
+	for _, r := range rows {
+		id := str(r, "id")
+		if m[id] == nil {
+			m[id] = map[int][]row{}
+		}
+		m[id][enumNum(r, "rank")] = append(m[id][enumNum(r, "rank")], r)
+	}
+	for _, byRank := range m {
+		for _, xs := range byRank {
+			sort.SliceStable(xs, func(i, j int) bool { return num(xs[i], "order") < num(xs[j], "order") })
+		}
+	}
+	return m
+}
+
+func idolStages(rd func(string) []row, tx texts) stageTables {
+	t := stageTables{limit: groupRank(rd("IdolCardLevelLimitStatusUp")), potential: groupRank(rd("IdolCardPotential")),
+		limitSkills: groupRankList(rd("IdolCardLevelLimitProduceSkill")), potSkills: groupRankList(rd("IdolCardPotentialProduceSkill")),
+		skillText: map[string]string{}, skillEffect: map[string]string{}, tx: tx}
+	effects := byID(rd("ProduceEffect"))
+	for _, r := range rd("ProduceSkill") {
+		k := fmt.Sprintf("%s#%d", str(r, "id"), num(r, "level"))
+		t.skillText[k] = describe(r)
+		t.skillEffect[k] = short("PRODUCE_EFFECT_TYPE_", enumName(effects[str(r, "produceEffectId1")], "produceEffectType"))
+	}
+	return t
+}
+
+// 能力说明。主数据没写说明的（如特训 7 的「固有技能卡可以定制」，说明是「未定義のパターン…」）按效果类型写
+func (t stageTables) skill(r row) IdolSkill {
+	id := str(r, "produceSkillId")
+	k := fmt.Sprintf("%s#%d", id, num(r, "produceSkillLevel"))
+	text := t.skillText[k]
+	if text == "" || strings.HasPrefix(text, "未定義") {
+		if s, ok := t.tx.skillByEffect[t.skillEffect[k]]; ok {
+			text = s
+		} else if e := t.skillEffect[k]; e != "" {
+			text = e
+		}
+	}
+	return IdolSkill{K: strings.TrimPrefix(id, "p_idol_skill-common-p_trigger-produce_start-no_description-"), Text: strings.ReplaceAll(text, "\n", "")}
+}
+
+func (t stageTables) of(card row) (limit, potential []IdolStage) {
+	maxRank := enumNum(card, "maxIdolCardLevelLimitRank")
+	up, ls := t.limit[str(card, "idolCardLevelLimitStatusUpId")], t.limitSkills[str(card, "idolCardLevelLimitProduceSkillId")]
+	for rank := 1; rank <= maxRank; rank++ {
+		var st IdolStage
+		if r, ok := up[rank]; ok {
+			st.Illust, _ = r["isIllustrationChange"].(bool)
+			for _, e := range enumNames(r, "effectTypes") {
+				switch short("IDOL_CARD_LEVEL_LIMIT_EFFECT_TYPE_", e) {
+				case "PRODUCE_VO_DA_VI":
+					st.Params = &[3]int{num(r, "produceVocal"), num(r, "produceDance"), num(r, "produceVisual")}
+				case "PRODUCE_STAMINA":
+					st.Stamina = num(r, "effectValue")
+				case "PRODUCE_CARD_UPGRADE":
+					st.Card = true
+				case "SECOND_PRODUCE_CARD_UPGRADE":
+					st.Card2 = true
+				case "PRODUCE_SKILL": // 能力在 IdolCardLevelLimitProduceSkill 里
+				default:
+					st.Other = append(st.Other, e)
+				}
+			}
+		}
+		for _, r := range ls[rank] {
+			st.Skills = append(st.Skills, t.skill(r))
+		}
+		limit = append(limit, st)
+	}
+	pot, ps := t.potential[str(card, "idolCardPotentialId")], t.potSkills[str(card, "idolCardPotentialProduceSkillId")]
+	maxPot := 0
+	for rank := range pot {
+		maxPot = max(maxPot, rank)
+	}
+	for rank := range ps {
+		maxPot = max(maxPot, rank)
+	}
+	for rank := 1; rank <= maxPot; rank++ {
+		var st IdolStage
+		if r, ok := pot[rank]; ok {
+			for _, e := range enumNames(r, "effectTypes") {
+				switch short("IDOL_CARD_POTENTIAL_EFFECT_TYPE_", e) {
+				case "PRODUCE_VO_DA_VI_GROWTH_RATE_PERMIL":
+					st.Growth = &[3]int{num(r, "produceVocalGrowthRatePermil"), num(r, "produceDanceGrowthRatePermil"), num(r, "produceVisualGrowthRatePermil")}
+				case "PRODUCE_STAMINA":
+					st.Stamina = num(r, "effectValue")
+				case "INITIAL_PRODUCE_ITEM_CHANGE":
+					st.Item = true
+				case "PRODUCE_SKILL":
+				default:
+					st.Other = append(st.Other, e)
+				}
+			}
+		}
+		for _, r := range ps[rank] {
+			st.Skills = append(st.Skills, t.skill(r))
+		}
+		potential = append(potential, st)
+	}
+	return limit, potential
 }

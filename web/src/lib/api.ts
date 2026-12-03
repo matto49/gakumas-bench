@@ -230,7 +230,11 @@ export type CardCustom = { max: number; dirs: { id: string; levels: { pp: number
 export type CatalogCard = { name: string; rarity: string; plan: string; category: string; asset?: string; up: Record<string, { name: string; text: string; stamina?: number; force_stamina?: number; ev?: number }>; custom?: CardCustom; unlock?: number; own?: string; src?: string }
 /** unlock：解锁 P 等级（技能卡、饮料才有；没有 = 不靠等级解锁）；scen：回忆能力属于哪些剧本（FIRST_STAR 初、NEXT_IDOL_AUDITION、HATSUBOSHI_IDOL_FESTIVAL，主数据没标的没有） */
 export type CatalogThing = { name: string; rarity?: string; plan?: string; text?: string; asset?: string; unlock?: number; scen?: string[] }
-/** 偶像卡：流派（style，如 EXAM_PARAMETER_BUFF）、初始 Vo/Da/Vi、成长率（千分比）、初始体力、固有技能卡和 P 道具（item_up 是特训后） */
+/** 特训 / 才能开花的一个阶段：这一阶段新加的量（p 三维、g 成长率千分比、st 体力），card / card2 固有技能卡强化，item 固有 P 道具换成 item_up，
+ * illust 卡面换成特训后，skills 这一阶段得到或升级的能力（同一 k 在后面阶段出现 = 升级，取代前面的），other 目录还不认识的效果类型 */
+export type IdolStage = { p?: [number, number, number]; g?: [number, number, number]; st?: number; card?: boolean; card2?: boolean; item?: boolean; illust?: boolean; skills?: { k: string; text: string }[]; other?: string[] }
+/** 偶像卡：流派（style，如 EXAM_PARAMETER_BUFF）、初始 Vo/Da/Vi、成长率（千分比）、初始体力（都是特训 0、才能开花 0 的原值）、固有技能卡和 P 道具（item_up 是才能开花换过之后的）；
+ * limit[i] 特训 i+1 阶段、potential[i] 才能开花 i+1 阶段（旧目录没有） */
 export type CatalogIdol = {
   name: string
   rarity?: string
@@ -250,6 +254,8 @@ export type CatalogIdol = {
   rel?: number
   /** 实装日期（日本时间）；初始卡等主数据没写的没有 */
   date?: string
+  limit?: IdolStage[]
+  potential?: IdolStage[]
 }
 export type Catalog = {
   cards: Record<string, CatalogCard>
