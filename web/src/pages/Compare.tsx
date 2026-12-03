@@ -12,7 +12,7 @@ import { Select } from '../components/Select'
 import { Button } from '@/components/ui/button'
 import { cx, Empty, ErrorState, Help, IdolThumb, PageHeader, TableSkeleton } from '../components/ui'
 
-type RunItem = { run: string; label: string; set: string; mode?: string; kind?: string; privileged?: boolean; template_seeds?: string; sees_seed?: boolean | null; sees?: string | null }
+type RunItem = { run: string; label: string; set: string; mode?: string; kind?: string; privileged?: boolean; template_seeds?: string; sees_seed?: boolean | null; sees?: string | null; algo?: string }
 
 const A_COLOR = 'var(--color-series-a)'
 const B_COLOR = 'var(--color-series-b)'

@@ -271,7 +271,9 @@ export type Problem = {
 /** 一道题的场景（服务器从编成和 meta 自动算） */
 export type Scene = { kind?: string; by?: string; source?: string; exam?: string; stage?: string; round?: string; plan?: string; mechanic?: string; idol?: string; turns?: number; deck?: number; items?: string[]; drinks?: string[] }
 
-/** 知道牌序的算法：表头 sees_seed，或算法说明里写了 sees=seed（从画面反推种子的也算）。网站上不展示（12-02 用户定），上限运行除外 */
-export function seesSeed(r: { sees_seed?: boolean | null; sees?: string | null }): boolean {
+/** 网站上不展示的看牌序算法：表头 sees_seed，或算法说明里写了 sees=seed（从画面反推种子的也算）（12-02 用户定）。
+ *  上限运行另算；游戏官方 AI 例外，留着当参照（12-03 用户定），排行里标明它在真实牌局上往后搜 */
+export function seesSeed(r: { sees_seed?: boolean | null; sees?: string | null; algo?: unknown }): boolean {
+  if (r.algo === 'external:official-ai') return false
   return !!r.sees_seed || r.sees === 'seed'
 }

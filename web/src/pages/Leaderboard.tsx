@@ -342,7 +342,7 @@ export function Leaderboard() {
                           )}
                           {kind !== 'family' && <ModeBadge mode={r.mode} privileged={r.privileged} />}
                           {r.algo === OFFICIAL_AI && (
-                            <Tip tip="学マス客户端自带的出牌 AI：比赛自动打、考试里高亮推荐卡用的就是它（GKMS 从安卓 3.2.1 客户端还原）。">
+                            <Tip tip="学マス客户端自带的出牌 AI：比赛自动打、考试里高亮推荐卡用的就是它（GKMS 从安卓 3.2.1 客户端还原）。它在真实牌局上往后搜，等于知道接下来两回合抽到什么（游戏里本来就这样算），留在榜上当参照，和只看画面的算法不是同一起跑线。">
                               <Badge tabIndex={0} variant="default" className="whitespace-nowrap">游戏官方 AI</Badge>
                             </Tip>
                           )}
