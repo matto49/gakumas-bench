@@ -17,13 +17,17 @@ function rank(x: PickItem, t: string) {
 }
 
 /** 选择弹窗：上面搜索（和分组筛选），下面图标网格；点一个就加（multi：弹窗不关，可以连续加）；
- *  搜索框里按回车加排第一的那个，multi 时清空搜索框接着输下一个 */
-export function Picker({ open, title, items, onPick, onClose, multi, note }: {
+ *  搜索框里按回车加排第一的那个，multi 时清空搜索框接着输下一个。
+ *  wide：弹窗更宽、图标更大（竞技场选技能卡 / P 道具）。sections：不搜索、看「全部」时按这几组分段显示（顺序照给的），
+ *  folded 的组默认收起、点了展开；搜索时照样搜得到（12-06 群友反馈：基础卡这些干扰项放最后、默认折叠） */
+export function Picker({ open, title, items, onPick, onClose, multi, note, wide, sections }: {
   open: boolean; title: string; items: PickItem[]; onPick: (id: string) => void; onClose: () => void; multi?: boolean; note?: string
+  wide?: boolean; sections?: { label: string; folded?: boolean }[]
 }) {
   const [q, setQ] = useState('')
   const [group, setGroup] = useState<string | null>(null)
   const [added, setAdded] = useState<string[]>([])
+  const [unfolded, setUnfolded] = useState<string[]>([])
   const groups = useMemo(() => [...new Set(items.map((x) => x.group).filter((g): g is string => !!g))], [items])
   const bilingual = items.some((x) => x.alt)
   const shown = useMemo(() => {
@@ -36,11 +40,17 @@ export function Picker({ open, title, items, onPick, onClose, multi, note }: {
     }
     return xs.slice(0, 240)
   }, [items, q, group, groups])
-  const reset = () => { setQ(''); setGroup(null); setAdded([]) }
+  // 分段显示：没在搜、看的是「全部」时才分段；收起的组不出格子（回车也不会加到它）
+  const segmented = !!sections && !q.trim() && !(group && groups.includes(group))
+  const segs = useMemo(() => !segmented || !sections ? [] : sections
+    .map((sec) => ({ ...sec, xs: items.filter((x) => x.group === sec.label), open: !sec.folded || unfolded.includes(sec.label) }))
+    .filter((sec) => sec.xs.length > 0), [segmented, sections, items, unfolded])
+  const first = segmented ? segs.find((sec) => sec.open)?.xs[0] : shown[0]
+  const reset = () => { setQ(''); setGroup(null); setAdded([]); setUnfolded([]) }
   const take = (id: string) => { onPick(id); setAdded((a) => [...a, id]); if (!multi) { onClose(); reset() } }
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) { onClose(); reset() } }}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-3 p-4 sm:max-w-3xl">
+      <DialogContent className={cx('flex max-h-[calc(100dvh-2rem)] flex-col gap-3 p-4', wide ? 'sm:max-w-5xl' : 'sm:max-w-3xl')}>
         <div>
           <DialogTitle className="text-[16px] font-bold">{title}</DialogTitle>
           <DialogDescription className="mt-0.5">{note ?? (multi ? '点一个加一个，可以连续加；搜索框里按回车加排第一的；加完点右上角关掉' : '点一个选上；搜索框里按回车选排第一的')}</DialogDescription>
@@ -49,13 +59,13 @@ export function Picker({ open, title, items, onPick, onClose, multi, note }: {
           <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3" aria-hidden />
           <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.nativeEvent.isComposing || !q.trim() || !shown[0]) return
-              e.preventDefault(); take(shown[0].id); setQ('')
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || !q.trim() || !first) return
+              e.preventDefault(); take(first.id); setQ('')
             }}
             placeholder={bilingual ? '搜名字（中文、日文都行）、效果或编号' : '搜名字、效果或编号'} aria-label="搜索" className="h-[44px] rounded-full pl-8" />
         </div>
         {groups.length > 1 && (
-          <div role="group" aria-label="分组" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:thin]">
+          <div role="group" aria-label="分组" className="-mx-1 flex shrink-0 gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:thin]">
             {[null, ...groups].map((g) => (
               <button key={g ?? ''} type="button" aria-pressed={group === g} onClick={() => setGroup(g)}
                 className={cx('min-h-[36px] shrink-0 cursor-pointer rounded-full border px-3 text-[12.5px] font-semibold whitespace-nowrap transition-colors',
@@ -67,27 +77,56 @@ export function Picker({ open, title, items, onPick, onClose, multi, note }: {
         )}
         {added.length > 0 && <p className="text-[12.5px] text-brand-ink">已加 {added.length} 个</p>}
         <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-2">
-            {shown.map((x) => (
-              <button key={x.id} type="button" title={[x.name, x.alt, x.text].filter(Boolean).join('\n')}
-                onClick={() => take(x.id)}
-                className={cx('flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface p-1.5 text-left transition-colors duration-150 hover:border-brand hover:bg-brand-tint',
-                  added.includes(x.id) && 'border-brand')}>
-                {x.img ? <img src={x.img} alt="" width={36} height={36} loading="lazy" className="size-9 shrink-0 rounded-md bg-surface-3 object-cover" />
-                  : <span className="size-9 shrink-0 rounded-md bg-surface-3" />}
-                <span className="min-w-0">
-                  <span className="block truncate text-[12.5px] font-semibold text-ink">{x.name || x.id}</span>
-                  {x.alt && x.alt !== x.name && <span className="block truncate text-[11px] text-ink-3">{x.alt}</span>}
-                  {x.text ? <span className="line-clamp-2 text-[11px] leading-snug text-ink-3">{x.text.replace(/\n/g, ' ')}</span>
-                    : x.sub && <span className="block truncate text-[11px] text-ink-3">{x.sub}</span>}
-                </span>
-              </button>
-            ))}
-          </div>
-          {shown.length === 0 && <p className="py-8 text-center text-ink-3">没找到</p>}
-          {shown.length === 240 && <p className="py-2 text-center text-[12px] text-ink-3">只列前 240 个，搜一下或选个分组缩小范围</p>}
+          {segmented ? (
+            <div className="space-y-4">
+              {segs.map((sec) => (
+                <section key={sec.label} aria-label={sec.label}>
+                  <h4 className="sticky top-0 z-10 mb-1.5 flex items-center gap-2 bg-surface py-1 text-[12.5px] font-bold text-ink-2">
+                    {sec.label}<span className="num font-normal text-ink-3">{sec.xs.length}</span>
+                    {sec.folded && (
+                      <button type="button" aria-expanded={sec.open} onClick={() => setUnfolded((u) => (u.includes(sec.label) ? u.filter((x) => x !== sec.label) : [...u, sec.label]))}
+                        className="min-h-[32px] cursor-pointer rounded-full border border-line px-3 text-[12px] font-semibold text-ink-2 hover:border-line-strong">
+                        {sec.open ? '收起' : '展开'}
+                      </button>
+                    )}
+                  </h4>
+                  {sec.open && <Grid xs={sec.xs} wide={wide} added={added} take={take} />}
+                </section>
+              ))}
+            </div>
+          ) : (
+            <>
+              <Grid xs={shown} wide={wide} added={added} take={take} />
+              {shown.length === 0 && <p className="py-8 text-center text-ink-3">没找到</p>}
+              {shown.length === 240 && <p className="py-2 text-center text-[12px] text-ink-3">只列前 240 个，搜一下或选个分组缩小范围</p>}
+            </>
+          )}
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** 一格一个可选的东西。wide 时图标大（64px）、格子宽，名字和效果都看得清 */
+function Grid({ xs, wide, added, take }: { xs: PickItem[]; wide?: boolean; added: string[]; take: (id: string) => void }) {
+  return (
+    <div className={cx('grid gap-2', wide ? 'grid-cols-[repeat(auto-fill,minmax(230px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(170px,1fr))]')}>
+      {xs.map((x) => (
+        <button key={x.id} type="button" title={[x.name, x.alt, x.text].filter(Boolean).join('\n')}
+          onClick={() => take(x.id)}
+          className={cx('flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface p-1.5 text-left transition-colors duration-150 hover:border-brand hover:bg-brand-tint',
+            wide && 'items-start gap-2.5 p-2', added.includes(x.id) && 'border-brand')}>
+          {x.img ? <img src={x.img} alt="" width={wide ? 64 : 36} height={wide ? 64 : 36} loading="lazy" className={cx('shrink-0 rounded-md bg-surface-3 object-cover', wide ? 'size-16' : 'size-9')} />
+            : <span className={cx('shrink-0 rounded-md bg-surface-3', wide ? 'size-16' : 'size-9')} />}
+          <span className="min-w-0">
+            <span className={cx('block truncate font-semibold text-ink', wide ? 'text-[13.5px]' : 'text-[12.5px]')}>{x.name || x.id}</span>
+            {x.alt && x.alt !== x.name && <span className="block truncate text-[11px] text-ink-3">{x.alt}</span>}
+            {wide && x.sub && <span className="block truncate text-[11px] text-ink-3">{x.sub}</span>}
+            {x.text ? <span className={cx('text-[11px] leading-snug text-ink-3', wide ? 'line-clamp-3' : 'line-clamp-2')}>{x.text.replace(/\n/g, ' ')}</span>
+              : !wide && x.sub && <span className="block truncate text-[11px] text-ink-3">{x.sub}</span>}
+          </span>
+        </button>
+      ))}
+    </div>
   )
 }

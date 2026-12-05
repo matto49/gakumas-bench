@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
 import { useApi } from './hooks'
 import { b64url, deflateRaw, inflateRaw, unb64url, type DeckCard } from './assist'
+import { normalizeCard } from './contestCards'
 
 // ---------------------------------------------------------------- 赛季
 export type ContestStage = {
@@ -166,7 +167,7 @@ const cards = (x: unknown): DeckCard[] =>
     if (!c || typeof c !== 'object' || typeof (c as DeckCard).id !== 'string') return []
     const d = c as DeckCard
     const cz = Array.isArray(d.cz) ? d.cz.filter((p): p is [string, number] => Array.isArray(p) && typeof p[0] === 'string' && typeof p[1] === 'number') : []
-    return [{ id: d.id, up: num(d.up), cz }]
+    return [normalizeCard({ id: d.id, up: num(d.up), cz })] // 「定制了没强化」游戏里不存在，按强化过算
   })
 
 /** 读 GC1；坏码抛一句话的错误。字段逐个过一遍，坏数据不会带进页面 */

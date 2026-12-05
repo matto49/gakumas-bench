@@ -1,0 +1,104 @@
+// 竞技场编成里技能卡的纯逻辑：选卡范围和分组顺序、换位置、强化和定制的约束。
+// 不引 React、不引别的运行时模块（只有 type），tests/contestCards.test.ts 用 node --test 直接跑。
+import type { Catalog } from './api'
+import type { DeckCard } from './assist'
+
+const RARITY_ORDER = ['LEGEND', 'SSR', 'SR', 'R', 'N']
+export const rarityRank = (r?: string) => { const i = RARITY_ORDER.indexOf(r ?? ''); return i < 0 ? RARITY_ORDER.length : i }
+
+/** 偶像卡 id 里的角色：i_card-amao-3-017 → amao */
+export const idolChar = (idolId: string) => idolId.split('-')[1] ?? ''
+
+/** 所有偶像卡的固有技能卡（两张）和固有 P 道具，以及有偶像卡的角色 */
+export function signatures(cat: Catalog | null) {
+  const cards = new Set<string>(), items = new Set<string>(), chars = new Set<string>()
+  for (const [id, d] of Object.entries(cat?.idols ?? {})) {
+    if (d.card) cards.add(d.card)
+    if (d.card2) cards.add(d.card2)
+    if (d.item) items.add(d.item)
+    if (d.item_up) items.add(d.item_up)
+    chars.add(idolChar(id))
+  }
+  return { cards, items, chars }
+}
+
+/** 选卡弹窗里的分组，按这个顺序排（12-06 群友反馈：支援卡的卡放前面，基础卡 / 睡意 / 老师 / 传说这些干扰项放最后、默认折叠） */
+export type CardGroup = 'own' | 'support' | 'base' | 'others' | 'extra'
+export const CARD_GROUPS: Record<CardGroup, { order: number; label: string; folded?: boolean }> = {
+  own: { order: 0, label: '这张偶像卡的' },
+  support: { order: 1, label: '支援卡的卡' },
+  base: { order: 2, label: '培育卡' },
+  others: { order: 3, label: '别的偶像的专属卡' },
+  extra: { order: 4, label: '基础卡 · 睡意 · 老师 · 传说', folded: true },
+}
+
+/** 选卡的范围和顺序。plan：偶像卡的计划，没选偶像卡时用舞台的（通用卡都能用）。
+ *  别的偶像的专属卡也能选：竞技场的副回忆可以来自别的偶像的培育，里面带着那个偶像的固有卡（12-06 群友反馈的 bug）。 */
+export function cardRules(cat: Catalog | null, idolId: string, plan: string | null | undefined) {
+  const sig = signatures(cat)
+  const idol = cat?.idols[idolId]
+  const fits = (p?: string) => !plan || !p || p === plan || p === 'COMMON'
+  const ownCard = (id: string) => {
+    const own = cat?.cards[id]?.own
+    return !!idolId && (id === idol?.card || id === idol?.card2 || own === idolId || own === `char:${idolChar(idolId)}`)
+  }
+  const ownItem = (id: string) => !!idol && (id === idol.item || id === idol.item_up)
+  const cardOk = (id: string) => { const c = cat?.cards[id]; return !!c && fits(c.plan) }
+  const itemOk = (id: string) => { const d = cat?.items[id]; return !!d && fits(d.plan) && (!sig.items.has(id) || ownItem(id)) }
+  /** 干扰项：基础卡（N）、睡意（TROUBLE）、没有偶像卡的角色（老师）的卡、别人的 / 通用的传说卡 */
+  const extra = (id: string) => {
+    const c = cat?.cards[id]
+    if (!c) return false
+    if (c.rarity === 'N' || c.category === 'TROUBLE') return true
+    if (c.own?.startsWith('char:') && !sig.chars.has(c.own.slice(5))) return true
+    return c.rarity === 'LEGEND' && !c.own
+  }
+  const cardGroup = (id: string): CardGroup => {
+    if (ownCard(id)) return 'own'
+    if (extra(id)) return 'extra'
+    const c = cat?.cards[id]
+    if (c?.src === 'support') return 'support'
+    if (c?.own || sig.cards.has(id)) return 'others'
+    return 'base'
+  }
+  const cardOrder = (a: string, b: string) =>
+    CARD_GROUPS[cardGroup(a)].order - CARD_GROUPS[cardGroup(b)].order || rarityRank(cat?.cards[a]?.rarity) - rarityRank(cat?.cards[b]?.rarity)
+  return { cardOk, itemOk, ownCard, ownItem, cardGroup, cardOrder }
+}
+
+/** 编成里一张卡的位置：哪份回忆、第几格（格子序号可以超过已有张数 = 那份回忆的空格） */
+export type Slot = { g: 'main' | 'sub'; i: number }
+const MAX = 6
+
+/** 拖动换位置：落到有卡的格子 = 两张互换；落到空格 = 放到那份回忆的末尾（满了就不动，原样返回） */
+export function swapCards<T extends { main: DeckCard[]; sub: DeckCard[] }>(l: T, from: Slot, to: Slot): T {
+  const src = l[from.g][from.i]
+  if (!src || (from.g === to.g && from.i === to.i)) return l
+  const next = { main: [...l.main], sub: [...l.sub] }
+  const dst = l[to.g][to.i]
+  if (dst) {
+    next[from.g][from.i] = dst
+    next[to.g][to.i] = src
+    return { ...l, ...next }
+  }
+  if (from.g !== to.g && l[to.g].length >= MAX) return l
+  next[from.g].splice(from.i, 1)
+  next[to.g].push(src)
+  return { ...l, ...next }
+}
+
+/** 强化开关。游戏里只有强化过的卡才能定制：退回未强化时定制一起清掉（cleared 告诉界面要提示一句） */
+export function setUp(card: DeckCard, up: number): { card: DeckCard; cleared: boolean } {
+  if (up > 0) return { card: { ...card, up }, cleared: false }
+  return { card: { ...card, up: 0, cz: [] }, cleared: card.cz.length > 0 }
+}
+
+/** 改定制：定制了就一定是强化过的 */
+export function setCustom(card: DeckCard, cz: [string, number][]): DeckCard {
+  return { ...card, cz, up: cz.length > 0 ? Math.max(card.up, 1) : card.up }
+}
+
+/** 读进来的卡（编成码、本机草稿、截图识别）：「定制了却没强化」游戏里不存在，按强化过算 */
+export function normalizeCard(card: DeckCard): DeckCard {
+  return card.cz.length > 0 && card.up < 1 ? { ...card, up: 1 } : card
+}
