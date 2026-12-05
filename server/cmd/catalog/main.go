@@ -121,7 +121,34 @@ type CardCustom struct {
 
 type CustomDir struct {
 	ID     string        `json:"id"`
+	Kind   string        `json:"kind,omitempty"` // 种类（customKind）：竞技场导入 gktools 链接时按它配定制
 	Levels []CustomLevel `json:"levels"`
+}
+
+// 定制的种类：第一档的第一个成长效果的类型（小写）。加效果的写 add:<考试效果类型>（playProduceExamEffectId 里
+// e_effect- 后面那段），改效果、改条件的都写 change。定制编号本身说不清种类（p_card_custom-wrapper-… 这种），只能查表
+var customChange = map[string]bool{"effect_change": true, "card_status_enchant_change": true,
+	"play_effect_trigger_change": true, "play_trigger_change": true}
+var examEffectRe = regexp.MustCompile(`^e_effect-([a-z_]+)`)
+
+func customKind(r row, grow map[string]row) string {
+	ids, _ := r["produceCardGrowEffectIds"].([]any)
+	for _, x := range ids {
+		id, _ := x.(string)
+		g := grow[id]
+		kind := strings.ToLower(short("PRODUCE_CARD_GROW_EFFECT_TYPE_", enumName(g, "effectType")))
+		switch {
+		case kind == "effect_add":
+			if m := examEffectRe.FindStringSubmatch(str(g, "playProduceExamEffectId")); m != nil {
+				return "add:" + m[1]
+			}
+			return "add:?"
+		case customChange[kind]:
+			return "change"
+		}
+		return kind
+	}
+	return ""
 }
 
 type CustomLevel struct {
@@ -535,6 +562,7 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 	gt := growTables{tx: tx, grow: byID(rd("ProduceCardGrowEffect")), effect: byID(rd("ProduceExamEffect")),
 		trigger: byID(rd("ProduceExamTrigger")), cardEnchant: byID(rd("ProduceCardStatusEnchant"))}
 	custom := map[string][]CustomLevel{} // 定制编号 → 各档（按档次排好）
+	customKinds := map[string]string{}   // 定制编号 → 种类（第一档的；没有第一档的行就用先读到的）
 	for _, r := range rd("ProduceCardCustomize") {
 		n := 1
 		if v, ok := r["customizeCount"].(float64); ok {
@@ -549,6 +577,9 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 			custom[id] = append(custom[id], CustomLevel{})
 		}
 		custom[id][n-1] = CustomLevel{PP: pp, Text: gt.level(r)}
+		if _, ok := customKinds[id]; !ok || n == 1 {
+			customKinds[id] = customKind(r, gt.grow)
+		}
 	}
 	nCustom := 0
 	for _, c := range cards {
@@ -558,6 +589,7 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 		nCustom++
 		for i := range c.Custom.Dirs {
 			c.Custom.Dirs[i].Levels = custom[c.Custom.Dirs[i].ID]
+			c.Custom.Dirs[i].Kind = customKinds[c.Custom.Dirs[i].ID]
 		}
 	}
 

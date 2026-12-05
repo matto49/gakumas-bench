@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { useCatalog } from '../lib/catalog'
-import { aboutSeconds, cancelSim, defaultLoadout, issues, jobOf, packGS1, parseGC1, parseGS1, pushHistory, sanitizeLoadout, seasonLabel, submitSim, useContestSeasons, useSim, type ContestLoadout, type ContestSeasons, type SharedResult, type SimState } from '../lib/contest'
+import { aboutSeconds, applyGktools, cancelSim, defaultLoadout, importGktools, isGktoolsLink, issues, jobOf, packGS1, parseGC1, parseGS1, pushHistory, sanitizeLoadout, seasonLabel, submitSim, useContestSeasons, useSim, type ContestLoadout, type ContestSeasons, type SharedResult, type SimState } from '../lib/contest'
 import { int } from '../lib/format'
 import { Button } from '@/components/ui/button'
 import { ContestTabs, PlanText, StageBar, StageItems } from '../components/contest/Common'
@@ -89,6 +89,10 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
   const [runs, setRunsState] = useState(() => readRuns(maxRuns))
   // 别人分享的结果（?r=GS1…）：编成带入，分享者的数字先摆着，按同样局数重跑就是同一组种子
   const [shared, setShared] = useState<SharedResult | null>(null)
+  // 从 gktools 链接导入时没带上 / 要看一下的地方（显示在编成上面）
+  const [linkNotes, setLinkNotes] = useState<string[] | null>(null)
+  const loRef = useRef(lo)
+  loRef.current = lo
   const setRuns = (n: number) => {
     setRunsState(n)
     try { localStorage.setItem(RUNS, String(n)) } catch { /* 存不了就只在这一页 */ }
@@ -118,6 +122,24 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
       (e: Error) => toast.error('链接里的结果读不出来', { description: e.message }),
     )
   }, [params, setParams, maxRuns])
+  // gktools 模拟器的链接换成本站地址打开（/contest?stage=…&cards=…，查询串原样照搬）：导入后去掉查询串
+  useEffect(() => {
+    const qs = params.toString()
+    if (!qs || params.has('c') || params.has('r') || params.has('season') || !isGktoolsLink(qs)) return
+    setParams({}, { replace: true })
+    importGktools(qs).then(
+      (x) => {
+        const before = loRef.current
+        setLo(applyGktools(before, x))
+        setLinkNotes(x.notes.length ? x.notes : null)
+        toast.success('编成已从 gktools 链接填好', {
+          description: x.notes.length ? `有 ${x.notes.length} 处没带上或要看一下，写在编成上面` : undefined,
+          action: { label: '撤销', onClick: () => { setLo(before); setLinkNotes(null) } },
+        })
+      },
+      (e: Error) => toast.error('gktools 的链接导入不了', { description: e.message }),
+    )
+  }, [params, setParams])
   // 舞台一览点过来：?season=&stage=
   useEffect(() => {
     const sid = params.get('season')
@@ -169,7 +191,8 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
   // 宽屏左边编成、右边结果；窄屏上下排
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
-      <Editor seasons={seasons} value={lo} onChange={setLo} runs={runs} setRuns={setRuns} onRun={run} problems={problems} busy={busy} stale={stale} />
+      <Editor seasons={seasons} value={lo} onChange={setLo} runs={runs} setRuns={setRuns} onRun={run} problems={problems} busy={busy} stale={stale}
+        linkNotes={linkNotes} onLinkNotes={setLinkNotes} />
       <div ref={resultRef} className="min-w-0 scroll-mt-20">
         {submitErr && <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">{submitErr}</p>}
         {sim.error && <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">取不到模拟进度：{(sim.error as Error).message}</p>}

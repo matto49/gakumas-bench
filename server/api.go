@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gkbench/server/gktools"
 )
 
 type App struct {
@@ -41,6 +43,9 @@ type App struct {
 	contestCmd      func(ctx context.Context, dir string) *exec.Cmd // 测试里换成假的；nil 时跑真的包
 	contestTimeout  time.Duration                                   // 0：120 秒
 	contestQueueMax int                                             // 0：20
+
+	gktoolsMu  sync.Mutex
+	gktoolsIDs *gktools.Store // 竞技场导入 gktools 链接用的编号表（contest_import.go）；nil 时第一次用到再建
 
 	engineInfo any
 	github     githubConf

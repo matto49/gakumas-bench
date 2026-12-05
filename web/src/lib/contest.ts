@@ -238,6 +238,48 @@ const post = <T,>(path: string, body: unknown) => api<T>(path, { method: 'POST',
 export const submitSim = (l: ContestLoadout, runs: number) => post<{ id: string; position: number }>('api/contest/sims', jobOf(l, runs))
 export const cancelSim = (id: string) => api(`api/contest/sims/${id}`, { method: 'DELETE' }).catch(() => {})
 
+// ---------------------------------------------------------------- 从 gktools 的链接导入
+/** gktools（Gakumas Tools）模拟器链接里的字段；本站自己的 ?c= / ?r= / ?season= 不算 */
+const GKTOOLS_KEYS = ['stage', 'support_bonus', 'params', 'items', 'cards', 'customizations', 'enter_percents', 'loadout']
+
+/** 是不是 gktools 模拟器的链接（整个地址、只有查询串、或本站 /contest?<gktools 的查询串> 都算） */
+export function isGktoolsLink(text: string): boolean {
+  const t = text.trim()
+  if (/gktools\.ris\.moe/i.test(t)) return true
+  const q = new URLSearchParams(t.includes('?') ? t.slice(t.indexOf('?') + 1) : t)
+  if (q.has('c') || q.has('r') || q.has('season')) return false
+  return GKTOOLS_KEYS.some((k) => q.has(k))
+}
+
+/** 服务器换算的结果：null 的字段链接里没有（页面上的不动）；notes 是没带上或要看一下的东西 */
+export type GktoolsImport = {
+  season: string | null
+  stage: number | null
+  support: number | null
+  params: [number, number, number] | null
+  stamina: number | null
+  idol: string | null
+  items: string[] | null
+  main: DeckCard[] | null
+  sub: DeckCard[] | null
+  notes: string[]
+}
+export const importGktools = (text: string) => post<GktoolsImport>('api/contest/import', { text })
+
+/** 把换算结果并进编成：链接里有的字段换掉，没有的保持；gktools 只给最终参数，主副回忆两行就当主回忆 = 最终值 */
+export function applyGktools(l: ContestLoadout, x: GktoolsImport): ContestLoadout {
+  const out: ContestLoadout = { ...l, name: '' }
+  if (x.season !== null && x.stage !== null) { out.season = x.season; out.stage = x.stage }
+  if (x.support !== null) out.support = x.support
+  if (x.params !== null) { out.params = x.params; out.src = undefined }
+  if (x.stamina !== null) { out.stamina = x.stamina; out.src = undefined }
+  if (x.idol !== null) out.idol = x.idol
+  if (x.items !== null) out.items = x.items.slice(0, 4)
+  if (x.main !== null) out.main = x.main.slice(0, 6)
+  if (x.sub !== null) out.sub = x.sub.slice(0, 6)
+  return out
+}
+
 /** 一个模拟任务：排队 / 运行时每 0.7 秒取一次，结束后不再取 */
 export function useSim(id: string | null) {
   return useQuery({
