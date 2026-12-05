@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCardStamina(t *testing.T) {
 	rows := []row{
@@ -68,5 +71,42 @@ func TestCardOwnerAndSource(t *testing.T) {
 	}
 	if idol := doc["idols"].(map[string]Idol)["i_card-a-3-001"]; idol.Card != "p_card-ido" || idol.Card2 != "p_card-ido2" {
 		t.Fatalf("idol cards %+v", idol)
+	}
+}
+
+// 定制的种类：加效果的写 add:<考试效果类型>，改效果写 change，其余是成长效果类型；取第一档的
+func TestCustomKind(t *testing.T) {
+	grow := func(id, typ, exam string) row {
+		r := row{"id": id, "effectType": map[string]any{"name": "PRODUCE_CARD_GROW_EFFECT_TYPE_" + typ}}
+		if exam != "" {
+			r["playProduceExamEffectId"] = exam
+		}
+		return r
+	}
+	rows := map[string][]row{
+		"ProduceCard": {
+			{"id": "p_card-x", "name": "卡"},
+			{"id": "p_card-x", "name": "卡+", "upgradeCount": float64(1), "produceCardCustomizeIds": []any{"c-add", "c-lesson", "c-change"}},
+		},
+		"ProduceCardCustomize": {
+			{"id": "c-add", "customizeCount": float64(1), "produceCardGrowEffectIds": []any{"g-add"}},
+			{"id": "c-lesson", "customizeCount": float64(2), "produceCardGrowEffectIds": []any{"g-change"}},
+			{"id": "c-lesson", "customizeCount": float64(1), "produceCardGrowEffectIds": []any{"g-lesson"}},
+			{"id": "c-change", "customizeCount": float64(1), "produceCardGrowEffectIds": []any{"g-change", "g-lesson"}},
+		},
+		"ProduceCardGrowEffect": {
+			grow("g-add", "EFFECT_ADD", "e_effect-exam_lesson-0006-01"),
+			grow("g-lesson", "LESSON_ADD", ""),
+			grow("g-change", "PLAY_TRIGGER_CHANGE", ""),
+		},
+	}
+	doc, _ := buildDoc(func(table string) []row { return rows[table] }, texts{}, func(string) string { return "" })
+	c := doc["cards"].(map[string]*Card)["p_card-x"]
+	got := []string{}
+	for _, d := range c.Custom.Dirs {
+		got = append(got, d.ID+"="+d.Kind)
+	}
+	if want := "c-add=add:exam_lesson c-lesson=lesson_add c-change=change"; strings.Join(got, " ") != want {
+		t.Fatalf("kinds %v", got)
 	}
 }

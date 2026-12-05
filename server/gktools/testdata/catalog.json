@@ -1,0 +1,515 @@
+{
+ "note": "cmd/catalog 从主数据生成的 catalog.json 里摘出来的一小部分（只留导入用得到的字段），gktools 测试用",
+ "cards": {
+  "p_card-00-men-3_003": {
+   "name": "アイドル魂",
+   "up": {
+    "0": {
+     "name": "アイドル魂"
+    },
+    "1": {
+     "name": "アイドル魂+"
+    },
+    "2": {
+     "name": "アイドル魂++"
+    },
+    "3": {
+     "name": "アイドル魂+++"
+    }
+   },
+   "custom": {
+    "max": 1,
+    "dirs": [
+     {
+      "id": "p_card_custom-070-g_effect-block_add-9",
+      "kind": "block_add",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-020-g_effect-cost_reduce-2",
+      "kind": "cost_reduce",
+      "levels": [
+       {}
+      ]
+     }
+    ]
+   }
+  },
+  "p_card-00-sup-3_026": {
+   "name": "心のアルバム",
+   "up": {
+    "0": {
+     "name": "心のアルバム"
+    },
+    "1": {
+     "name": "心のアルバム+"
+    },
+    "2": {
+     "name": "心のアルバム++"
+    },
+    "3": {
+     "name": "心のアルバム+++"
+    }
+   },
+   "custom": {
+    "max": 1,
+    "dirs": [
+     {
+      "id": "p_card_custom-070-g_effect-lesson_add-12",
+      "kind": "lesson_add",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-100-g_effect-effect_add-e_effect-exam_playable_value_add-01",
+      "kind": "add:exam_playable_value_add",
+      "levels": [
+       {}
+      ]
+     }
+    ]
+   }
+  },
+  "p_card-01-men-2_036": {
+   "name": "始まりの合図",
+   "up": {
+    "0": {
+     "name": "始まりの合図"
+    },
+    "1": {
+     "name": "始まりの合図+"
+    },
+    "2": {
+     "name": "始まりの合図++"
+    },
+    "3": {
+     "name": "始まりの合図+++"
+    }
+   },
+   "custom": {
+    "max": 2,
+    "dirs": [
+     {
+      "id": "p_card_custom-020-g_effect-cost_reduce-2",
+      "kind": "cost_reduce",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-040_070-g_effect-parameter_buff_turn_add-1-g_effect-parameter_buff_turn_add-3",
+      "kind": "parameter_buff_turn_add",
+      "levels": [
+       {},
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-070-g_effect-effect_add-e_effect-exam_lesson-0006-01",
+      "kind": "add:exam_lesson",
+      "levels": [
+       {}
+      ]
+     }
+    ]
+   }
+  },
+  "p_card-02-act-2_062": {
+   "name": "きらきら紙吹雪",
+   "up": {
+    "0": {
+     "name": "きらきら紙吹雪"
+    },
+    "1": {
+     "name": "きらきら紙吹雪+"
+    },
+    "2": {
+     "name": "きらきら紙吹雪++"
+    },
+    "3": {
+     "name": "きらきら紙吹雪+++"
+    }
+   },
+   "custom": {
+    "max": 2,
+    "dirs": [
+     {
+      "id": "p_card_custom-040-g_effect-cost_aggressive_reduce-1",
+      "kind": "cost_aggressive_reduce",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-040_070-g_effect-lesson_depend_block_add-200-g_effect-lesson_depend_block_add-600",
+      "kind": "lesson_depend_block_add",
+      "levels": [
+       {},
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-070-g_effect-effect_add-e_effect-exam_review-0002",
+      "kind": "add:exam_review",
+      "levels": [
+       {}
+      ]
+     }
+    ]
+   }
+  },
+  "p_card-02-act-3_186": {
+   "name": "せのびの魔法",
+   "up": {
+    "0": {
+     "name": "せのびの魔法"
+    },
+    "1": {
+     "name": "せのびの魔法+"
+    },
+    "2": {
+     "name": "せのびの魔法++"
+    },
+    "3": {
+     "name": "せのびの魔法+++"
+    }
+   },
+   "custom": {
+    "max": 1,
+    "dirs": [
+     {
+      "id": "p_card_custom-wrapper-p_card-02-act-3_186-a-01",
+      "kind": "add:exam_block",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-wrapper-p_card-02-act-3_186-b-01",
+      "kind": "add:exam_card_play_aggressive",
+      "levels": [
+       {}
+      ]
+     }
+    ]
+   }
+  },
+  "p_card-02-ido-3_067": {
+   "name": "おっきなおにぎり",
+   "up": {
+    "0": {
+     "name": "おっきなおにぎり"
+    },
+    "1": {
+     "name": "おっきなおにぎり+"
+    },
+    "2": {
+     "name": "おっきなおにぎり++"
+    },
+    "3": {
+     "name": "おっきなおにぎり+++"
+    }
+   },
+   "custom": {
+    "max": 1,
+    "dirs": [
+     {
+      "id": "p_card_custom-p_card-02-ido-3_067-1-1",
+      "kind": "change",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-p_card-02-ido-3_067-2",
+      "kind": "add:exam_playable_value_add",
+      "levels": [
+       {}
+      ]
+     }
+    ]
+   },
+   "own": "i_card-hume-3-000"
+  },
+  "p_card-02-ido-3_176": {
+   "name": "あたしがいるよ",
+   "up": {
+    "0": {
+     "name": "あたしがいるよ"
+    },
+    "1": {
+     "name": "あたしがいるよ+"
+    },
+    "2": {
+     "name": "あたしがいるよ++"
+    },
+    "3": {
+     "name": "あたしがいるよ+++"
+    }
+   },
+   "own": "i_card-hume-3-017"
+  },
+  "p_card-02-men-2_004": {
+   "name": "ワクワクが止まらない",
+   "up": {
+    "0": {
+     "name": "ワクワクが止まらない"
+    },
+    "1": {
+     "name": "ワクワクが止まらない+"
+    },
+    "2": {
+     "name": "ワクワクが止まらない++"
+    },
+    "3": {
+     "name": "ワクワクが止まらない+++"
+    }
+   },
+   "custom": {
+    "max": 2,
+    "dirs": [
+     {
+      "id": "p_card_custom-070-g_effect-initial_add",
+      "kind": "initial_add",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-020-g_effect-cost_reduce-2",
+      "kind": "cost_reduce",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-040_070-g_effect-aggressive_add-1-g_effect-aggressive_add-4",
+      "kind": "aggressive_add",
+      "levels": [
+       {},
+       {}
+      ]
+     }
+    ]
+   }
+  },
+  "p_card-02-men-2_054": {
+   "name": "本番前夜",
+   "up": {
+    "0": {
+     "name": "本番前夜"
+    },
+    "1": {
+     "name": "本番前夜+"
+    },
+    "2": {
+     "name": "本番前夜++"
+    },
+    "3": {
+     "name": "本番前夜+++"
+    }
+   },
+   "custom": {
+    "max": 2,
+    "dirs": [
+     {
+      "id": "p_card_custom-020-g_effect-cost_reduce-2",
+      "kind": "cost_reduce",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-040_070-g_effect-aggressive_add-1-g_effect-aggressive_add-4",
+      "kind": "aggressive_add",
+      "levels": [
+       {},
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-040_070-g_effect-review_add-1-g_effect-review_add-4",
+      "kind": "review_add",
+      "levels": [
+       {},
+       {}
+      ]
+     }
+    ]
+   }
+  },
+  "p_card-02-men-2_100": {
+   "name": "気まぐれハート",
+   "up": {
+    "0": {
+     "name": "気まぐれハート"
+    },
+    "1": {
+     "name": "気まぐれハート+"
+    },
+    "2": {
+     "name": "気まぐれハート++"
+    },
+    "3": {
+     "name": "気まぐれハート+++"
+    }
+   },
+   "custom": {
+    "max": 1,
+    "dirs": [
+     {
+      "id": "p_card_custom-wrapper-p_card-02-men-2_100-a-01",
+      "kind": "aggressive_add",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-wrapper-p_card-02-men-2_100-b-01",
+      "kind": "add:exam_block",
+      "levels": [
+       {}
+      ]
+     }
+    ]
+   }
+  },
+  "p_card-02-men-3_002": {
+   "name": "私がスター",
+   "up": {
+    "0": {
+     "name": "私がスター"
+    },
+    "1": {
+     "name": "私がスター+"
+    },
+    "2": {
+     "name": "私がスター++"
+    },
+    "3": {
+     "name": "私がスター+++"
+    }
+   },
+   "custom": {
+    "max": 1,
+    "dirs": [
+     {
+      "id": "p_card_custom-040-g_effect-cost_review_reduce-1",
+      "kind": "cost_review_reduce",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-070-g_effect-effect_add-e_effect-exam_card_upgrade-p_card_search-hand-all-0_0",
+      "kind": "add:exam_card_upgrade",
+      "levels": [
+       {}
+      ]
+     }
+    ]
+   }
+  },
+  "p_card-02-men-3_040": {
+   "name": "夢色リップ",
+   "up": {
+    "0": {
+     "name": "夢色リップ"
+    },
+    "1": {
+     "name": "夢色リップ+"
+    },
+    "2": {
+     "name": "夢色リップ++"
+    },
+    "3": {
+     "name": "夢色リップ+++"
+    }
+   },
+   "custom": {
+    "max": 1,
+    "dirs": [
+     {
+      "id": "p_card_custom-070-g_effect-play_effect_trigger_change-e_trigger-none-review_up-15-e_trigger-none-review_up-10",
+      "kind": "change",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-070-g_effect-effect_add-e_effect-exam_block-0004",
+      "kind": "add:exam_block",
+      "levels": [
+       {}
+      ]
+     }
+    ]
+   }
+  },
+  "p_card-02-sup-3_195": {
+   "name": "お手並み拝見",
+   "up": {
+    "0": {
+     "name": "お手並み拝見"
+    },
+    "1": {
+     "name": "お手並み拝見+"
+    },
+    "2": {
+     "name": "お手並み拝見++"
+    },
+    "3": {
+     "name": "お手並み拝見+++"
+    }
+   },
+   "custom": {
+    "max": 1,
+    "dirs": [
+     {
+      "id": "p_card_custom-wrapper-p_card-02-sup-3_195-a-01",
+      "kind": "cost_reduce",
+      "levels": [
+       {}
+      ]
+     },
+     {
+      "id": "p_card_custom-wrapper-p_card-02-sup-3_195-b-01",
+      "kind": "aggressive_add",
+      "levels": [
+       {}
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "items": {
+  "pitem_00-3-010-0": {
+   "name": "天川ラーメン巡り"
+  },
+  "pitem_00-3-026-0": {
+   "name": "仲直りのきっかけ"
+  },
+  "pitem_02-3-137-0": {
+   "name": "手作りサブスク弁当"
+  },
+  "pitem_02-3-302-0": {
+   "name": "夢を創るステッキ"
+  }
+ },
+ "idols": {
+  "i_card-hume-3-000": {
+   "card": "p_card-02-ido-3_067",
+   "item": "pitem_02-3-031-0",
+   "item_up": "pitem_02-3-031-1"
+  },
+  "i_card-hume-3-017": {
+   "card": "p_card-02-ido-3_176",
+   "item": "pitem_02-3-302-0",
+   "item_up": "pitem_02-3-302-1"
+  }
+ }
+}
