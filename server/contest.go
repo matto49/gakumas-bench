@@ -570,6 +570,60 @@ func lastProgress(dir string) json.RawMessage {
 	return json.RawMessage(last)
 }
 
+// contestSpeed 正在跑的任务的速度：每秒几局（rate）、开始跑了几秒（seconds）、还要几秒（eta）。速度取同一阶段第一行
+// 到最后一行：第一行在第一局打完时写，第一局里有进程池启动的几秒，从 0 算会把速度算得太低。两行都有 seconds（包
+// rev479 起）时用它当钟，否则用 at（写进度的时间，rev431 / rev474 也有）。进度最多一秒写一行，eta 扣掉最后一行写下
+// 之后过去的时间。还算不出来（刚开始、只有一行）时返回 nil，页面用原来的估计
+func contestSpeed(dir string, started, now time.Time) map[string]any {
+	b, err := os.ReadFile(filepath.Join(dir, "progress.jsonl"))
+	if err != nil {
+		return nil
+	}
+	type row struct {
+		Phase   string   `json:"phase"`
+		Done    int      `json:"done"`
+		Total   int      `json:"total"`
+		Seconds *float64 `json:"seconds"`
+		At      float64  `json:"at"`
+	}
+	var rows []row
+	for _, line := range strings.Split(string(b), "\n") {
+		var x row
+		if line = strings.TrimSpace(line); line != "" && json.Unmarshal([]byte(line), &x) == nil {
+			rows = append(rows, x)
+		}
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	last := rows[len(rows)-1]
+	if last.Total <= 0 || last.Done <= 0 {
+		return nil
+	}
+	rate := 0.0
+	for _, first := range rows {
+		if first.Phase != last.Phase {
+			continue
+		}
+		dt := last.At - first.At
+		if first.Seconds != nil && last.Seconds != nil {
+			dt = *last.Seconds - *first.Seconds
+		}
+		if dt > 0 && last.Done > first.Done {
+			rate = float64(last.Done-first.Done) / dt
+		}
+		break
+	}
+	if rate <= 0 {
+		return nil
+	}
+	left := float64(last.Total-last.Done) / rate
+	if last.At > 0 {
+		left -= max(0, float64(now.UnixMilli())/1000-last.At)
+	}
+	return map[string]any{"rate": round1(rate), "seconds": round1(now.Sub(started).Seconds()), "eta": round1(max(0, left))}
+}
+
 func (a *App) handleContestGet(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !contestIDRe.MatchString(id) {
@@ -579,9 +633,10 @@ func (a *App) handleContestGet(w http.ResponseWriter, r *http.Request) {
 	a.contestMu.Lock()
 	j := a.contestJobs[id]
 	var state, msg, dir string
+	var started time.Time
 	pos, eta := 0, 0.0
 	if j != nil {
-		state, msg, dir = j.State, j.Err, j.Dir
+		state, msg, dir, started = j.State, j.Err, j.Dir, j.started
 		if state == "queued" {
 			for i, q := range a.contestQueue {
 				if q == j {
@@ -619,6 +674,11 @@ func (a *App) handleContestGet(w http.ResponseWriter, r *http.Request) {
 		}
 		if j != nil {
 			out["eta"] = round1(eta)
+			// 实时速度：有了就用它算还要几秒（比按最近任务的估计准）
+			if sp := contestSpeed(dir, started, time.Now()); sp != nil {
+				out["speed"] = sp
+				out["eta"] = sp["eta"]
+			}
 		}
 	case "done":
 		b, err := os.ReadFile(filepath.Join(dir, "result.json"))

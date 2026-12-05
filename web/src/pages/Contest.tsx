@@ -216,6 +216,7 @@ function RunStatus({ st, onCancel }: { st: SimState; onCancel: () => void }) {
   const p = st.state === 'running' ? st.progress : undefined
   const eta = st.state === 'queued' || st.state === 'running' ? st.eta : undefined
   const frac = p?.total ? Math.min(1, (p.done ?? 0) / p.total) : 0
+  const sp = st.state === 'running' ? st.speed : undefined
   return (
     <div className="rounded-2xl border border-line bg-surface p-4" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -226,9 +227,16 @@ function RunStatus({ st, onCancel }: { st: SimState; onCancel: () => void }) {
         <Button variant="outline" className="h-[40px]" onClick={onCancel}>取消</Button>
       </div>
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-2"><div className="h-full rounded-full bg-brand transition-[width]" style={{ width: `${frac * 100}%` }} /></div>
-      {p?.partial?.n ? <p className="num mt-2 text-[12.5px] text-ink-3">已跑完 {p.partial.n} 局：平均 {int(p.partial.mean)} · 中位 {int(p.partial.median)}</p> : null}
+      {sp && <p className="num mt-2 text-[12.5px] text-ink-2">每秒 {int(sp.rate)} 局 · 已经跑了 {spentText(sp.seconds)}</p>}
+      {p?.partial?.n ? <p className="num mt-1 text-[12.5px] text-ink-3">已跑完 {p.partial.n} 局：平均 {int(p.partial.mean)} · 中位 {int(p.partial.median)}</p> : null}
     </div>
   )
+}
+
+/** 已经用了的时间：一分钟内按秒，再长按分秒 */
+function spentText(s: number) {
+  const n = Math.max(0, Math.round(s))
+  return n < 60 ? `${n} 秒` : `${Math.floor(n / 60)} 分 ${n % 60} 秒`
 }
 
 /** 舞台一览：赛季从新到旧，每季三个舞台；点一行到模拟器并选好这个舞台 */
