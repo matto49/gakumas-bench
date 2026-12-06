@@ -13,7 +13,7 @@ func TestCardStamina(t *testing.T) {
 			return rows
 		}
 		return nil
-	}, texts{}, func(string) string { return "" })
+	}, texts{}, func(string) string { return "" }, nil)
 	cards := doc["cards"].(map[string]*Card)
 	x := cards["p_card-x"]
 	if x.Up[0].Stamina == nil || *x.Up[0].Stamina != 5 || x.Up[1].Stamina == nil || *x.Up[1].Stamina != 2 {
@@ -35,7 +35,7 @@ func TestCardEvaluation(t *testing.T) {
 			return rows
 		}
 		return nil
-	}, texts{}, func(string) string { return "" })
+	}, texts{}, func(string) string { return "" }, nil)
 	cards := doc["cards"].(map[string]*Card)
 	x := cards["p_card-x"]
 	if x.Up[0].Eval == nil || *x.Up[0].Eval != 50 || x.Up[1].Eval == nil || *x.Up[1].Eval != 68 {
@@ -58,7 +58,7 @@ func TestCardOwnerAndSource(t *testing.T) {
 		},
 		"IdolCard": {{"id": "i_card-a-3-001", "name": "卡", "produceCardId": "p_card-ido", "secondProduceCardId": "p_card-ido2"}},
 	}
-	doc, _ := buildDoc(func(table string) []row { return rows[table] }, texts{}, func(string) string { return "" })
+	doc, _ := buildDoc(func(table string) []row { return rows[table] }, texts{}, func(string) string { return "" }, nil)
 	cards := doc["cards"].(map[string]*Card)
 	for id, want := range map[string][2]string{"p_card-ido": {"i_card-a-3-001", ""}, "p_card-star": {"i_card-b-3-002", ""},
 		"p_card-nasr": {"char:nasr", ""}, "p_card-sup": {"", "support"}, "p_card-free": {"", ""}} {

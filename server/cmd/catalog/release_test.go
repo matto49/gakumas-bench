@@ -20,7 +20,7 @@ func TestIdolReleaseAndCharacter(t *testing.T) {
 			{"id": "trvo", "lastName": "ボーカル", "firstName": "トレーナー", "order": float64(9999)},
 		},
 	}
-	doc, _ := buildDoc(func(table string) []row { return rows[table] }, texts{}, func(string) string { return "" })
+	doc, _ := buildDoc(func(table string) []row { return rows[table] }, texts{}, func(string) string { return "" }, nil)
 	idols := doc["idols"].(map[string]Idol)
 	newer, first, noDate := idols["i_card-kcna-3-019"], idols["i_card-kcna-3-000"], idols["i_card-hume-3-022"]
 	if newer.Chara != "kcna" || noDate.Chara != "hume" {
@@ -50,7 +50,7 @@ func TestMemoryScenario(t *testing.T) {
 		},
 		"ProduceGroup": {{"id": "produce_group-003", "type": map[string]any{"name": "PRODUCE_TYPE_HATSUBOSHI_IDOL_FESTIVAL"}}},
 	}
-	doc, _ := buildDoc(func(table string) []row { return rows[table] }, texts{}, func(string) string { return "" })
+	doc, _ := buildDoc(func(table string) []row { return rows[table] }, texts{}, func(string) string { return "" }, nil)
 	mem := doc["memories"].(map[string]Thing)
 	if got := mem["m-hif"].Scen; !reflect.DeepEqual(got, []string{"HATSUBOSHI_IDOL_FESTIVAL"}) {
 		t.Fatalf("剧本 %v", got)

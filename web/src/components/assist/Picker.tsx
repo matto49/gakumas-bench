@@ -64,8 +64,9 @@ export function Picker({ open, title, items, onPick, onClose, multi, note, wide,
             }}
             placeholder={bilingual ? '搜名字（中文、日文都行）、效果或编号' : '搜名字、效果或编号'} aria-label="搜索" className="h-[44px] rounded-full pl-8" />
         </div>
+        {/* 分组多时（选偶像卡按角色约 25 个）换行，最多约三行，再多就在这一块里滚动（12-06 群友：一行太窄） */}
         {groups.length > 1 && (
-          <div role="group" aria-label="分组" className="-mx-1 flex shrink-0 gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:thin]">
+          <div role="group" aria-label="分组" className="-mx-1 flex max-h-[128px] shrink-0 flex-wrap gap-1.5 overflow-y-auto px-1 pb-0.5 [scrollbar-width:thin]">
             {[null, ...groups].map((g) => (
               <button key={g ?? ''} type="button" aria-pressed={group === g} onClick={() => setGroup(g)}
                 className={cx('min-h-[36px] shrink-0 cursor-pointer rounded-full border px-3 text-[12.5px] font-semibold whitespace-nowrap transition-colors',

@@ -48,7 +48,7 @@ func TestIdolStages(t *testing.T) {
 		},
 		"ProduceEffect": {{"id": "e1", "produceEffectType": enumRow("PRODUCE_EFFECT_TYPE_IDOL_CARD_PRODUCE_CARD_CUSTOMIZE_ENABLE", 1)}},
 	}
-	doc, _ := buildDoc(func(name string) []row { return tables[name] }, zhTexts, func(string) string { return "" })
+	doc, _ := buildDoc(func(name string) []row { return tables[name] }, zhTexts, func(string) string { return "" }, nil)
 	d := doc["idols"].(map[string]Idol)["i_card-a"]
 	if d.Params != [3]int{65, 0, 0} || d.Growth != [3]int{200, 0, 0} || d.Stamina != 31 {
 		t.Fatalf("原值（特训 0、才能开花 0）不该变：%+v", d)

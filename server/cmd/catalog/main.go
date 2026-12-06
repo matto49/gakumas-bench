@@ -264,6 +264,10 @@ type Thing struct {
 	// 回忆能力属于哪些剧本（MemoryAbility.produceGroupIds → ProduceGroup.type 去掉前缀：FIRST_STAR 初、NEXT_IDOL_AUDITION、
 	// HATSUBOSHI_IDOL_FESTIVAL）；主数据没标的（74 条旧词条）留空
 	Scen []string `json:"scen,omitempty"`
+	// P 道具：Exam 考试里有效果（ProduceItem.isExamEffect）；Src "support" = 支援卡发的（-supports 给的 supports.json 里出现过）。
+	// 竞技场选道具只列偶像卡自带的和 Exam && Src=support 的（12-06 群友反馈：育成道具、剧本道具是干扰项）
+	Exam bool   `json:"exam,omitempty"`
+	Src  string `json:"src,omitempty"`
 }
 
 // 偶像卡（IdolCard）：流派、初始参数和成长率、固有技能卡和固有 P 道具
@@ -378,12 +382,21 @@ func main() {
 	cardsDir := flag.String("cards", "", "技能卡、P 道具小图目录，多个用逗号隔开")
 	drinksDir := flag.String("drinks", "", "饮料小图目录")
 	out := flag.String("out", "", "输出目录")
+	supports := flag.String("supports", "", "支援卡目录 supports.json（gkbench.supports 生成）；给了就给支援卡发的 P 道具标 src=support")
 	size := flag.Int("size", 96, "小图边长")
 	zh := flag.String("zh", "", "汉化数据目录（imas-tools/gakumas-master-translation 的 data/，或汉化插件的 local-files/masterTrans）；给了就另出 catalog.zh.json")
 	flag.Parse()
 	if *master == "" || *out == "" {
 		flag.Usage()
 		os.Exit(2)
+	}
+	var supportsJSON []byte
+	if *supports != "" {
+		b, err := os.ReadFile(*supports)
+		if err != nil {
+			log.Fatal(err)
+		}
+		supportsJSON = b
 	}
 	spr := filepath.Join(*out, "sprites")
 	if err := os.MkdirAll(spr, 0o755); err != nil {
@@ -428,7 +441,7 @@ func main() {
 	}
 
 	rdJa := func(name string) []row { return readTable(*master, name) }
-	doc, info := buildDoc(rdJa, jaTexts, sprite)
+	doc, info := buildDoc(rdJa, jaTexts, sprite, supportsJSON)
 	var docZh map[string]any
 	if *zh != "" {
 		cache := map[string]*trTable{}
@@ -440,7 +453,7 @@ func main() {
 			}
 			return overlay(name, readTable(*master, name), t)
 		}
-		docZh, _ = buildDoc(rdZh, zhTexts, sprite)
+		docZh, _ = buildDoc(rdZh, zhTexts, sprite, supportsJSON)
 	}
 	n := 0
 	for asset := range used {
@@ -482,7 +495,7 @@ func main() {
 }
 
 // 生成一份目录。rd 读一张主数据表（中文目录读的是叠了汉化的表），tx 是目录自己拼的那些文字
-func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[string]any, string) {
+func buildDoc(rd func(string) []row, tx texts, sprite func(string) string, supportsJSON []byte) (map[string]any, string) {
 	cards := map[string]*Card{}
 	for _, r := range rd("ProduceCard") {
 		id := str(r, "id")
@@ -572,8 +585,12 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string) (map[
 	}
 	items := map[string]Thing{}
 	for _, r := range rd("ProduceItem") {
-		items[str(r, "id")] = Thing{Name: str(r, "name"), Rarity: short("PRODUCE_ITEM_RARITY_", enumName(r, "rarity")),
-			Plan: short("PRODUCE_PLAN_TYPE_", enumName(r, "planType")), Text: describe(r), Asset: sprite(str(r, "assetId"))}
+		it := itemThing(r)
+		it.Asset = sprite(str(r, "assetId"))
+		items[str(r, "id")] = it
+	}
+	if len(supportsJSON) > 0 {
+		markSupportItems(items, supportsJSON)
 	}
 	// 回忆（编成里的 memory_ability_ids）：效果写在 ProduceSkill 上
 	skills := map[string]string{}
@@ -860,4 +877,30 @@ func (t stageTables) of(card row) (limit, potential []IdolStage) {
 		potential = append(potential, st)
 	}
 	return limit, potential
+}
+
+// itemThing 一个 P 道具的文字和标记（小图另外配）
+func itemThing(r row) Thing {
+	exam, _ := r["isExamEffect"].(bool)
+	return Thing{Name: str(r, "name"), Rarity: short("PRODUCE_ITEM_RARITY_", enumName(r, "rarity")),
+		Plan: short("PRODUCE_PLAN_TYPE_", enumName(r, "planType")), Text: describe(r), Exam: exam}
+}
+
+var pitemRe = regexp.MustCompile(`pitem_[0-9a-z_-]+`)
+
+// markSupportItems 支援卡目录（supports.json）里出现过的 P 道具都是支援卡发的（事件、能力），标 Src=support；回标了几个
+func markSupportItems(items map[string]Thing, supportsJSON []byte) int {
+	n := 0
+	seen := map[string]bool{}
+	for _, id := range pitemRe.FindAllString(string(supportsJSON), -1) {
+		it, ok := items[id]
+		if !ok || seen[id] {
+			continue
+		}
+		seen[id] = true
+		it.Src = "support"
+		items[id] = it
+		n++
+	}
+	return n
 }

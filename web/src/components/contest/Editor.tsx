@@ -8,7 +8,9 @@ import {
   aboutSeconds, bonusPermils, defaultLoadout, defaultParams, firstFittingStage, isDefaultParams, packGC1, parseGC1, planFits, saveLoadout, seasonLabel,
   srcOf, stagePlan, useEstimate, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type IssueField, type Quad,
 } from '../../lib/contest'
-import { cardRules, CARD_GROUPS, normalizeCard, rarityRank, setCustom as withCustom, signatures } from '../../lib/contestCards'
+import { cardRules, CARD_GROUPS, idolChar, itemOrder, normalizeCard, setCustom as withCustom, signatures } from '../../lib/contestCards'
+import { useApi } from '../../lib/hooks'
+import { aggregate, type UsageData } from '../../lib/usage'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -100,6 +102,19 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
   const alt = useAltCatalog(true)
   const sig = useMemo(() => signatures(cat), [cat])
   const rules = useMemo(() => cardRules(cat, l.idol, idol?.plan ?? stagePlan(stage)), [cat, l.idol, idol?.plan, stage])
+  // P 道具按使用率排：H.I.F 排行榜前 100 名记录里回忆带的 P 道具（配置强度榜同一份数据）；这张偶像卡有记录就用它的，
+  // 没有就用同计划偶像卡的平均（12-06 群友反馈）
+  const usage = useApi<UsageData>(pick === 'item' ? 'api/usage/hif' : null)
+  const itemShare = useMemo((): Record<string, number> => {
+    const u = usage.data
+    if (!u) return {}
+    const rows = (x: UsageData['idols'][string]) => x.mem_items ?? x.items
+    const mine = u.idols[l.idol]
+    if (mine) return Object.fromEntries(rows(mine).map((r) => [r.id, r.share]))
+    const plan = rules.plan
+    const same = Object.entries(u.idols).filter(([id]) => !plan || cat?.idols[id]?.plan === plan).map(([, x]) => rows(x))
+    return Object.fromEntries(aggregate(same).map((a) => [a.id, a.mean]))
+  }, [usage.data, l.idol, rules, cat])
   const allowedCards = useMemo(() => Object.keys(cat?.cards ?? {}).filter(rules.cardOk).sort(rules.cardOrder), [cat, rules])
   const bad = (f: IssueField) => problems.find((p) => p.field === f)?.text
   const planName = (p?: string) => (p ? (terms.plan as Record<string, string>)[p] ?? p : '')
@@ -131,7 +146,10 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
     }
     // 上一张偶像卡的专属卡（两张固有、启明星）都拿掉
     const prevOwn = (cid: string) => cid === prev?.card || cid === prev?.card2 || (!!l.idol && cat?.cards[cid]?.own === l.idol)
-    const drop = (xs: DeckCard[]) => xs.filter((c) => !prevOwn(c.id))
+    // 换了角色：上一个角色的专属卡（别的偶像卡的固有卡等）也拿掉，竞技场的回忆都是同一个角色
+    const nextRules = cardRules(cat, id, next?.plan ?? stagePlan(stage))
+    const otherChar = (cid: string) => idolChar(l.idol) !== idolChar(id) && !!cat?.cards[cid]?.own && !nextRules.cardOk(cid)
+    const drop = (xs: DeckCard[]) => xs.filter((c) => !prevOwn(c.id) && !otherChar(c.id))
     let main = drop(l.main)
     let sub = drop(l.sub)
     if (next?.card && !main.some((c) => c.id === next.card) && !sub.some((c) => c.id === next.card)) {
@@ -169,10 +187,18 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
         }))
     }
     if (pick === 'item') {
-      return Object.entries(cat.items)
-        .filter(([id]) => rules.itemOk(id))
-        .sort(([a, x], [b, y]) => Number(rules.ownItem(b)) - Number(rules.ownItem(a)) || rarityRank(x.rarity) - rarityRank(y.rarity))
-        .map(([id, d]) => ({ id, name: d.name, alt: altName('items', id), sub: d.rarity, text: d.text, img: d.asset ? spriteUrl(d.asset) : undefined, group: rules.ownItem(id) ? '这张偶像卡的' : d.rarity }))
+      const ord = itemOrder(cat, rules, itemShare)
+      return Object.keys(cat.items)
+        .filter(rules.itemOk)
+        .sort(ord)
+        .map((id) => {
+          const d = cat.items[id], sh = itemShare[id]
+          return {
+            id, name: d.name, alt: altName('items', id), text: d.text, img: d.asset ? spriteUrl(d.asset) : undefined,
+            group: rules.ownItem(id) ? '这张偶像卡的' : '支援卡的道具',
+            sub: [d.rarity, sh ? `排行榜回忆里 ${Math.round(sh * 100)}% 带` : ''].filter(Boolean).join(' · '),
+          }
+        })
     }
     return Object.keys(cat.cards)
       .filter(rules.cardOk)
@@ -184,7 +210,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
           sub: [c.rarity, c.plan && planName(c.plan), c.src === 'support' ? '支援卡' : ''].filter(Boolean).join(' · '), text: c.up['0']?.text, img: c.asset ? spriteUrl(c.asset) : undefined,
         }
       })
-  }, [cat, alt, pick, stage, season, rules, terms])
+  }, [cat, alt, pick, stage, season, rules, terms, itemShare])
 
   const onPick = (id: string) => {
     if (pick === 'idol') { pickIdol(id); setPick(null); return }
@@ -313,9 +339,9 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
             <Button variant="outline" className="h-[44px]" onClick={() => onChange(moveTo(season.id, fitIdx))}>换到舞台 {fitIdx + 1}</Button>
           )}
           {idol?.item && idol.item_up && (
-            <div role="group" aria-label="固有 P 道具" className="inline-flex items-center gap-0.5 rounded-full bg-surface-2 p-1 text-[12.5px]">
+            <div role="group" aria-label="固有 P 道具" title="固有 P 道具在才能开花第 2 阶段（二花）换成升级版；特训只影响固有技能卡" className="inline-flex items-center gap-0.5 rounded-full bg-surface-2 p-1 text-[12.5px]">
               <span className="px-2 text-ink-3">固有 P 道具</span>
-              {([['特训前', idol.item, idol.item_up], ['特训后', idol.item_up, idol.item]] as const).map(([label, on, off]) => (
+              {([['二花前', idol.item, idol.item_up], ['二花后', idol.item_up, idol.item]] as const).map(([label, on, off]) => (
                 <button key={label} type="button" aria-pressed={l.items.includes(on)}
                   onClick={() => set({ items: l.items.includes(on) ? l.items : [on, ...l.items.filter((x) => x !== off && x !== on)].slice(0, 4) })}
                   className={cx('min-h-[32px] cursor-pointer rounded-full px-3 font-semibold', l.items.includes(on) ? 'bg-surface text-ink shadow-[inset_0_0_0_1px_var(--color-line)]' : 'text-ink-2 hover:text-ink')}>
@@ -427,7 +453,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
         sections={pick === 'main' || pick === 'sub' ? Object.values(CARD_GROUPS).map((x) => ({ label: x.label, folded: x.folded })) : undefined}
         note={pick === 'idol' ? '能上当前舞台的排在前面；选了上不了的会自动换舞台'
           : pick === 'main' || pick === 'sub' ? '点一张加一张，可以连续加（最多 6 张）；搜索框里按回车加排第一的。基础卡、睡意、老师和传说卡收在最后，搜索时照样能搜到；强化和定制加完后点格子里的卡改'
-            : pick === 'item' ? '搜索框里按回车加排第一的；这张偶像卡的固有 P 道具排最前，别的偶像的固有 P 道具和别的计划的不列' : undefined} />
+            : pick === 'item' ? '只列这张偶像卡自带的和支援卡发的、考试里有效果的道具（育成道具、剧本道具不影响打分，不列）；按 H.I.F 排行榜回忆里带的比例排；搜索框里按回车加排第一的' : undefined} />
       <BatchAddDialog open={batch} onClose={() => setBatch(false)} allowed={allowedCards} cat={cat} alt={alt}
         free={{ main: 6 - l.main.length, sub: 6 - l.sub.length }}
         onAdd={(main, sub) => set({ main: [...l.main, ...main], sub: [...l.sub, ...sub] })} />

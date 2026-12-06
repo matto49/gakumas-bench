@@ -2,7 +2,7 @@
 // 跑法：cd web && pnpm test（node --test，Node 22 自带去类型）
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cardRules, CARD_GROUPS, normalizeCard, setCustom, setUp, swapCards } from '../src/lib/contestCards.ts'
+import { cardRules, CARD_GROUPS, itemOrder, normalizeCard, setCustom, setUp, swapCards } from '../src/lib/contestCards.ts'
 
 const card = (name: string, extra: Record<string, unknown> = {}) => ({ name, rarity: 'SSR', plan: 'PLAN1', category: 'ACTIVE_SKILL', up: { '0': { name, text: '' }, '1': { name: name + '+', text: '' } }, ...extra })
 
@@ -12,6 +12,7 @@ const cat = {
     'amao-own': card('手毬固有', { own: 'i_card-amao-3-001' }),
     'hski-own': card('咲季固有', { own: 'i_card-hski-3-001' }),
     'amao-star': card('手毬启明星', { rarity: 'LEGEND', own: 'i_card-amao-3-001' }),
+    'amao2-own': card('手毬另一张偶像卡的固有', { own: 'i_card-amao-2-005' }),
     'hski-star': card('咲季启明星', { rarity: 'LEGEND', own: 'i_card-hski-3-001' }),
     'teacher': card('老师居然是偶像！', { own: 'char:nasr' }),
     'basic': card('魅力的基础', { rarity: 'N', plan: 'COMMON' }),
@@ -23,29 +24,54 @@ const cat = {
     'other-plan': card('别的计划', { plan: 'PLAN2' }),
   },
   idols: {
-    'i_card-amao-3-001': { name: '【A】月村手毬', plan: 'PLAN1', card: 'amao-own' },
+    'i_card-amao-3-001': { name: '【A】月村手毬', plan: 'PLAN1', card: 'amao-own', item: 'amao-item', item_up: 'amao-item+' },
+    'i_card-amao-2-005': { name: '【C】月村手毬', plan: 'PLAN1', card: 'amao2-own' },
     'i_card-hski-3-001': { name: '【B】花海咲季', plan: 'PLAN1', card: 'hski-own' },
   },
-  items: {},
+  items: {
+    'amao-item': { name: '手毬固有道具', plan: 'PLAN1', exam: true },
+    'amao-item+': { name: '手毬固有道具+', plan: 'PLAN1', exam: true },
+    'hski-item': { name: '咲季固有道具', plan: 'PLAN1', exam: true },
+    'three-color': { name: '三色再動', rarity: 'SSR', plan: 'PLAN1', exam: true, src: 'support' },
+    'common-support': { name: '支援卡打分道具（通用）', rarity: 'SR', plan: 'COMMON', exam: true, src: 'support' },
+    'heal': { name: '支援卡育成道具（回体力）', rarity: 'SSR', plan: 'PLAN1', src: 'support' },
+    'hif-stick': { name: 'H.I.F応援棒（剧本）', rarity: 'SR', plan: 'PLAN1', exam: true },
+    'other-plan-item': { name: '别的计划', plan: 'PLAN2', exam: true, src: 'support' },
+  },
 } as never
 
-test('别的偶像的专属卡能选（竞技场的副回忆可以来自别的偶像）', () => {
+test('专属卡只认这个角色的：别的角色的不能选（竞技场的回忆都是同一个角色），这个角色其他偶像卡的能选', () => {
   const r = cardRules(cat, 'i_card-amao-3-001', 'PLAN1')
-  assert.ok(r.cardOk('hski-own'), '别的偶像的固有卡应能选')
-  assert.ok(r.cardOk('hski-star'), '别的偶像的启明星应能选')
+  assert.ok(r.cardOk('amao2-own'), '同一角色另一张偶像卡的固有卡应能选')
+  assert.ok(!r.cardOk('hski-own'), '别的角色的固有卡不能选')
+  assert.ok(!r.cardOk('hski-star'), '别的角色的启明星不能选')
   assert.ok(!r.cardOk('other-plan'), '别的计划的卡仍不列')
+  assert.ok(r.cardOk('teacher'), '老师（没有偶像卡的角色）的卡谁都能选，收在干扰项里')
 })
 
-test('顺序：这张偶像卡的 → 支援卡的卡 → 培育卡 → 别的偶像的专属卡 → 基础卡 / 睡意 / 老师 / 传说', () => {
+test('顺序：这张偶像卡的 → 支援卡的卡 → 培育卡 → 这个角色的其他偶像卡 → 基础卡 / 睡意 / 老师 / 传说', () => {
   const r = cardRules(cat, 'i_card-amao-3-001', 'PLAN1')
   const ids = Object.keys((cat as { cards: object }).cards).filter(r.cardOk).sort(r.cardOrder)
   const groups = ids.map(r.cardGroup)
-  assert.deepEqual([...new Set(groups)], ['own', 'support', 'base', 'others', 'extra'])
+  assert.deepEqual([...new Set(groups)], ['own', 'support', 'base', 'sameChar', 'extra'])
   assert.deepEqual(ids.filter((id) => r.cardGroup(id) === 'own'), ['amao-star', 'amao-own'], '自己的启明星（传说）也算自己的，不进干扰项')
   assert.deepEqual(ids.filter((id) => r.cardGroup(id) === 'base'), ['plain-ssr', 'plain-sr'], '组内按稀有度')
+  assert.deepEqual(ids.filter((id) => r.cardGroup(id) === 'sameChar'), ['amao2-own'])
   for (const id of ['basic', 'sleepy', 'legend', 'teacher']) assert.equal(r.cardGroup(id), 'extra', id)
-  assert.equal(r.cardGroup('hski-star'), 'others', '别人的启明星归别的偶像')
   assert.equal(CARD_GROUPS.extra.folded, true, '干扰项默认折叠')
+})
+
+test('P 道具只列考试里有效果的、这张偶像卡自带的和支援卡发的（育成道具、剧本道具、别人的固有道具都不列）', () => {
+  const r = cardRules(cat, 'i_card-amao-3-001', 'PLAN1')
+  const ok = Object.keys((cat as { items: object }).items).filter(r.itemOk).sort()
+  assert.deepEqual(ok, ['amao-item', 'amao-item+', 'common-support', 'three-color'])
+})
+
+test('P 道具排序：自带的在前，其余按使用率从高到低，没数据的按稀有度', () => {
+  const r = cardRules(cat, 'i_card-amao-3-001', 'PLAN1')
+  const ids = ['common-support', 'three-color', 'amao-item']
+  assert.deepEqual([...ids].sort(itemOrder(cat, r, { 'common-support': 0.6, 'three-color': 0.2 })), ['amao-item', 'common-support', 'three-color'])
+  assert.deepEqual([...ids].sort(itemOrder(cat, r, {})), ['amao-item', 'three-color', 'common-support'], '没有使用率时 SSR 在 SR 前')
 })
 
 test('换位置：同一份回忆里互换、主副回忆之间互换、拖到空格放到那份回忆末尾', () => {

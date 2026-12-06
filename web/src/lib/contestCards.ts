@@ -9,42 +9,64 @@ export const rarityRank = (r?: string) => { const i = RARITY_ORDER.indexOf(r ?? 
 /** 偶像卡 id 里的角色：i_card-amao-3-017 → amao */
 export const idolChar = (idolId: string) => idolId.split('-')[1] ?? ''
 
-/** 所有偶像卡的固有技能卡（两张）和固有 P 道具，以及有偶像卡的角色 */
+/** 所有偶像卡的固有技能卡（两张）和固有 P 道具，以及有偶像卡的角色；cardChar：固有卡 → 角色（旧目录没有 own 字段时用） */
 export function signatures(cat: Catalog | null) {
-  const cards = new Set<string>(), items = new Set<string>(), chars = new Set<string>()
+  const cards = new Set<string>(), items = new Set<string>(), chars = new Set<string>(), cardChar = new Map<string, string>()
   for (const [id, d] of Object.entries(cat?.idols ?? {})) {
-    if (d.card) cards.add(d.card)
-    if (d.card2) cards.add(d.card2)
+    for (const c of [d.card, d.card2]) if (c) { cards.add(c); cardChar.set(c, idolChar(id)) }
     if (d.item) items.add(d.item)
     if (d.item_up) items.add(d.item_up)
     chars.add(idolChar(id))
   }
-  return { cards, items, chars }
+  return { cards, items, chars, cardChar }
 }
 
-/** 选卡弹窗里的分组，按这个顺序排（12-06 群友反馈：支援卡的卡放前面，基础卡 / 睡意 / 老师 / 传说这些干扰项放最后、默认折叠） */
-export type CardGroup = 'own' | 'support' | 'base' | 'others' | 'extra'
+/** 选卡弹窗里的分组，按这个顺序排（12-06 群友反馈：支援卡的卡放前面；这个角色其他偶像卡的专属卡放培育卡后面；
+ *  基础卡 / 睡意 / 老师 / 传说这些干扰项放最后、默认折叠） */
+export type CardGroup = 'own' | 'support' | 'base' | 'sameChar' | 'extra'
 export const CARD_GROUPS: Record<CardGroup, { order: number; label: string; folded?: boolean }> = {
   own: { order: 0, label: '这张偶像卡的' },
   support: { order: 1, label: '支援卡的卡' },
   base: { order: 2, label: '培育卡' },
-  others: { order: 3, label: '别的偶像的专属卡' },
+  sameChar: { order: 3, label: '这个角色的其他偶像卡' },
   extra: { order: 4, label: '基础卡 · 睡意 · 老师 · 传说', folded: true },
 }
 
 /** 选卡的范围和顺序。plan：偶像卡的计划，没选偶像卡时用舞台的（通用卡都能用）。
- *  别的偶像的专属卡也能选：竞技场的副回忆可以来自别的偶像的培育，里面带着那个偶像的固有卡（12-06 群友反馈的 bug）。 */
+ *  专属卡只认这个角色的：竞技场的主 / 副回忆都是同一个角色，所以这个角色其他偶像卡的固有卡能选（12-06 群友：原来找不到是 bug），
+ *  别的角色的不能选；没有偶像卡的角色（老师）的卡谁都能用。 */
 export function cardRules(cat: Catalog | null, idolId: string, plan: string | null | undefined) {
   const sig = signatures(cat)
   const idol = cat?.idols[idolId]
+  const ch = idolId ? idolChar(idolId) : ''
+  /** 专属卡属于哪个角色：own 是偶像卡编号或 char:角色；旧目录没有 own 时按偶像卡的固有卡反查；不是专属卡回 '' */
+  const ownerChar = (id: string) => {
+    const own = cat?.cards[id]?.own
+    if (own) return own.startsWith('char:') ? own.slice(5) : idolChar(own)
+    return sig.cardChar.get(id) ?? ''
+  }
   const fits = (p?: string) => !plan || !p || p === plan || p === 'COMMON'
   const ownCard = (id: string) => {
     const own = cat?.cards[id]?.own
     return !!idolId && (id === idol?.card || id === idol?.card2 || own === idolId || own === `char:${idolChar(idolId)}`)
   }
   const ownItem = (id: string) => !!idol && (id === idol.item || id === idol.item_up)
-  const cardOk = (id: string) => { const c = cat?.cards[id]; return !!c && fits(c.plan) }
-  const itemOk = (id: string) => { const d = cat?.items[id]; return !!d && fits(d.plan) && (!sig.items.has(id) || ownItem(id)) }
+  const cardOk = (id: string) => {
+    const c = cat?.cards[id]
+    if (!c || !fits(c.plan)) return false
+    const o = ownerChar(id)
+    return !o || o === ch || !sig.chars.has(o)
+  }
+  /** 新目录给道具标了 exam（考试里有效果）和 src（support = 支援卡发的）；旧目录没有这两项时不按它们筛 */
+  const tagged = Object.values(cat?.items ?? {}).some((d) => 'exam' in d || 'src' in d)
+  /** P 道具：这张偶像卡自带的，或支援卡发的、考试里有效果的（育成道具、剧本道具、舞台道具、别人的固有道具都不列，12-06 群友反馈） */
+  const itemOk = (id: string) => {
+    const d = cat?.items[id] as (NonNullable<Catalog['items'][string]> & { exam?: boolean; src?: string }) | undefined
+    if (!d || !fits(d.plan)) return false
+    if (ownItem(id)) return true
+    if (sig.items.has(id)) return false
+    return !tagged || (d.exam === true && d.src === 'support')
+  }
   /** 干扰项：基础卡（N）、睡意（TROUBLE）、没有偶像卡的角色（老师）的卡、别人的 / 通用的传说卡 */
   const extra = (id: string) => {
     const c = cat?.cards[id]
@@ -58,12 +80,20 @@ export function cardRules(cat: Catalog | null, idolId: string, plan: string | nu
     if (extra(id)) return 'extra'
     const c = cat?.cards[id]
     if (c?.src === 'support') return 'support'
-    if (c?.own || sig.cards.has(id)) return 'others'
+    if (ownerChar(id)) return 'sameChar'
     return 'base'
   }
   const cardOrder = (a: string, b: string) =>
     CARD_GROUPS[cardGroup(a)].order - CARD_GROUPS[cardGroup(b)].order || rarityRank(cat?.cards[a]?.rarity) - rarityRank(cat?.cards[b]?.rarity)
-  return { cardOk, itemOk, ownCard, ownItem, cardGroup, cardOrder }
+  return { plan, cardOk, itemOk, ownCard, ownItem, cardGroup, cardOrder }
+}
+
+/** P 道具的排序：这张偶像卡自带的在前；其余按使用率（share：道具 → 比例）从高到低；都没数据的按稀有度 */
+export function itemOrder(cat: Catalog | null, rules: ReturnType<typeof cardRules>, share: Record<string, number>) {
+  return (a: string, b: string) =>
+    Number(rules.ownItem(b)) - Number(rules.ownItem(a)) ||
+    (share[b] ?? 0) - (share[a] ?? 0) ||
+    rarityRank(cat?.items[a]?.rarity) - rarityRank(cat?.items[b]?.rarity)
 }
 
 /** 编成里一张卡的位置：哪份回忆、第几格（格子序号可以超过已有张数 = 那份回忆的空格） */
