@@ -114,5 +114,6 @@
   `gkbench/algos/native/official_ai_ext.cpp` 编译时要 `#include` GKMS 的核心，所以只能在装了 GKMS 的机器上编。
 - UINet 的模型和代码在 [yuzeis/GKMSUINet](https://github.com/yuzeis/GKMSUINet)（MIT），按它自己的许可。
 - `submissions/` 下别人提交的算法按各自作者的许可。
+- `server/gktools/ids.json`（竞技场导入 gktools 链接用的编号表）取自 [gakumas-tools](https://github.com/surisuririsu/gakumas-tools) 的 `packages/gakumas-data`（BSD-3-Clause，Copyright (c) 2024-2026, risりす），许可原文在 `server/gktools/LICENSE.txt`。
 - `gkbench/algos/hiro.py` 运行时引用 [hiro-gakumas-hero](https://github.com/matto49/hiro-gakumas-hero)（GPL-3.0-or-later），不包含它的代码。
 - 卡面、图标等游戏素材和主数据的权利属于游戏的权利人，这里只作研究用途。本站由玩家个人制作，和游戏开发商、运营方没有关系。

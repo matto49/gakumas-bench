@@ -203,3 +203,8 @@ H.I.F / N.I.A / 初的 `insights-<模式>.json` 里，排行榜记录的 `deck_c
 - **onnxruntime 的 wasm**：随网页构建走（`assets/ort-wasm-simd-threaded-<hash>.wasm`，14.8 MB，`immutable` 长缓存），`deploy-web.sh` 会一起带上。线上 nginx 的 `gzip_types` 目前没有 `application/wasm`，加上以后 wasm 传输从 14.8 MB 降到 3.8 MB（模型文件压不了多少，不用加）：`gzip_types … application/wasm;` 后 `nginx -t && systemctl reload nginx`。玩家第一次导入要下载约 13 MB（没开 wasm 压缩时约 25 MB），之后走浏览器缓存。
 - **新卡上线后**：先照上面「卡牌目录和小图」重跑 `cmd/catalog`（新卡缺图时把导出的卡面目录加进 `-cards`），再用同一组素材目录重跑 `build-icon-index.mjs`，把新的 `catalog.icons.json` 放进 `$GKBENCH_DATA/static/`，不用重启、不用重新构建网页。索引里没有的卡在核对面板里标红（认不出），玩家可以自己补。
 - **改识别代码后**：本机测试台 `cd web && CATALOG=… ICON_INDEX=… SEASONS=… OCR_MODEL=… node scripts/screenshot/eval.mjs`（截图和标注只在本机，见脚本开头），结果不能比上一次差。
+
+竞技场「导入编成码或链接」里也收 gktools（Gakumas Tools，gktools.ris.moe）模拟器的链接，`/contest?<gktools 链接的查询串>` 打开时也会导入（接口 `POST /api/contest/import`，`server/contest_import.go`，换算在 `server/gktools/`）。链接里是 gktools 自己的编号，先换成名字，再按日文名在卡牌目录里找；定制按目录里 `custom.dirs[].kind`（`cmd/catalog` 生成）配，旧目录没有这一项时只能按顺序配，有几张卡会配错，所以上线时要重跑一次 `cmd/catalog`。
+
+- **gktools 的编号表**：仓库带一份快照 `server/gktools/ids.json`（gakumas-tools 的 `packages/gakumas-data`，BSD-3，许可见同目录 `LICENSE.txt`，只留编号和名字），编进服务器。链接里有快照没有的编号时，服务器去 `raw.githubusercontent.com` 取新的 CSV（十分钟最多一次，走环境变量里的代理），存到 `$GKBENCH_DATA/contest/gktools_ids.json`，以后先读它；取不到就照样用手上的表，没认出的卡在页面上列出来。
+- **更新仓库快照**（可选，服务器会自己取）：`cd server && go run ./cmd/gktools-ids -csv <gakumas-tools>/packages/gakumas-data/csv -source "<gakumas-tools 提交> <日期>"`。

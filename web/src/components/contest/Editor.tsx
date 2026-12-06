@@ -5,7 +5,7 @@ import { idolThumbUrl, spriteUrl, useAltCatalog, useCatalog, useLang, useTerms }
 import type { Catalog } from '../../lib/api'
 import type { DeckCard } from '../../lib/assist'
 import {
-  aboutSeconds, bonusPermils, defaultLoadout, defaultParams, firstFittingStage, isDefaultParams, packGC1, parseGC1, planFits, saveLoadout, seasonLabel,
+  aboutSeconds, applyGktools, bonusPermils, defaultLoadout, defaultParams, firstFittingStage, importGktools, isDefaultParams, isGktoolsLink, packGC1, parseGC1, planFits, saveLoadout, seasonLabel,
   srcOf, stagePlan, useEstimate, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type IssueField, type Quad,
 } from '../../lib/contest'
 import { cardRules, CARD_GROUPS, idolChar, itemOrder, normalizeCard, setCustom as withCustom, signatures } from '../../lib/contestCards'
@@ -51,7 +51,7 @@ function capacity(cat: Catalog | null, cards: DeckCard[], sigCards: Set<string>)
 const charOf = (name: string) => name.split('】')[1]?.trim() || name
 
 /** 竞技场编成：舞台 → 偶像卡 → 数值 → P 道具 → 主 / 副回忆技能卡 → 局数和操作 */
-export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problems, busy, stale }: {
+export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problems, busy, stale, linkNotes, onLinkNotes }: {
   seasons: ContestSeasons
   value: ContestLoadout
   onChange: (l: ContestLoadout) => void
@@ -64,6 +64,9 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
   busy: boolean
   /** 下面的结果是改编成之前算的 */
   stale: boolean
+  /** 从 gktools 链接导入时没带上 / 要看一下的地方（null = 不显示）；打开带链接的页面时由外面填 */
+  linkNotes: string[] | null
+  onLinkNotes: (n: string[] | null) => void
 }) {
   const cat = useCatalog()
   const terms = useTerms()
@@ -231,6 +234,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
   const clear = () => {
     const before = l
     setShotNote(null)
+    onLinkNotes(null)
     onChange(defaultLoadout(l.season, l.stage, stage))
     toast('编成已清空', { action: { label: '撤销', onClick: () => onChange(before) } })
   }
@@ -251,6 +255,16 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
 
   const src = srcOf(l)
   const guess = isDefaultParams(l, stage)
+
+  const fillFromLink = (next: ContestLoadout, notes: string[]) => {
+    const before = l
+    onChange({ ...next, main: next.main.map(normalizeCard), sub: next.sub.map(normalizeCard) })
+    onLinkNotes(notes.length ? notes : null)
+    toast.success('编成已从 gktools 链接填好', {
+      description: notes.length ? `有 ${notes.length} 处没带上或要看一下，写在编成上面` : undefined,
+      action: { label: '撤销', onClick: () => { onChange(before); onLinkNotes(null) } },
+    })
+  }
 
   const fillFromShot = (next: ContestLoadout, n: ShotNotice) => {
     const before = l
@@ -295,6 +309,15 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
             {shotNote.missing > 0 && ` 有 ${shotNote.missing} 处没认出来，没填，要自己补。`}
           </p>
           <button type="button" onClick={() => setShotNote(null)} className="shrink-0 cursor-pointer rounded-md px-2 py-1 text-[12.5px] font-semibold hover:bg-amber-100">知道了</button>
+        </div>
+      )}
+      {linkNotes && (
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900" role="status">
+          <div className="min-w-0">
+            <b>从 gktools 链接导入的，这些没带上或要看一下：</b>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">{linkNotes.map((n, i) => <li key={i} className="break-words">{n}</li>)}</ul>
+          </div>
+          <button type="button" onClick={() => onLinkNotes(null)} className="shrink-0 cursor-pointer rounded-md px-2 py-1 text-[12.5px] font-semibold hover:bg-amber-100">知道了</button>
         </div>
       )}
 
@@ -426,7 +449,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
           <Input value={l.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} placeholder="编成名（保存时用，可不填）" className="h-[44px]" />
         </label>
         <Button className="h-[48px] w-full text-[15px]" disabled={problems.length > 0 || busy}
-          onClick={() => { const n = runsText !== null ? runsFrom(runsText, runs, maxRuns) : runs; setRuns(n); setRunsText(null); setShotNote(null); onRun(n) }}>
+          onClick={() => { const n = runsText !== null ? runsFrom(runsText, runs, maxRuns) : runs; setRuns(n); setRunsText(null); setShotNote(null); onLinkNotes(null); onRun(n) }}>
           {busy ? '模拟中…' : stale ? '重新模拟' : '模拟'}
         </Button>
         {!busy && est.data && (
@@ -441,7 +464,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" className="h-[44px]" onClick={clear}><Trash2 size={15} />清空</Button>
           <Button variant="outline" className="h-[44px]" onClick={save}><Save size={15} />保存到本机</Button>
-          <Button variant="outline" className="h-[44px]" onClick={() => setImporting(true)}><ClipboardPaste size={15} />导入编成码</Button>
+          <Button variant="outline" className="h-[44px]" onClick={() => setImporting(true)}><ClipboardPaste size={15} />导入编成码或链接</Button>
           <Button variant="outline" className="h-[44px]" onClick={copyLink}><Link2 size={15} />复制分享链接</Button>
           <Button variant="outline" className="h-[44px]" onClick={copyCode}><Copy size={15} />复制编成码</Button>
         </div>
@@ -463,7 +486,9 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
       )}
       <ScreenshotImport open={shot.open} file={shot.file} seasons={seasons} current={l}
         onClose={() => setShot({ open: false, file: null })} onFill={fillFromShot} />
-      <ImportDialog open={importing} onClose={() => setImporting(false)} onLoad={(x) => { onChange(x); setImporting(false) }} />
+      <ImportDialog open={importing} current={l} onClose={() => setImporting(false)}
+        onLoad={(x) => { onChange(x); onLinkNotes(null); setImporting(false) }}
+        onLink={(x, notes) => { fillFromLink(x, notes); setImporting(false) }} />
     </section>
   )
 }
@@ -520,13 +545,30 @@ function AddBtn({ onClick, children, icon }: { onClick: () => void; children: Re
   )
 }
 
-/** 导入：贴编成码（GC1 开头）或分享链接（带 ?c=） */
-function ImportDialog({ open, onClose, onLoad }: { open: boolean; onClose: () => void; onLoad: (l: ContestLoadout) => void }) {
+/** 导入：贴编成码（GC1 开头）、分享链接（带 ?c=）或 gktools 模拟器的链接（服务器换算，链接里没有的字段保持现在的） */
+function ImportDialog({ open, current, onClose, onLoad, onLink }: {
+  open: boolean; current: ContestLoadout; onClose: () => void
+  onLoad: (l: ContestLoadout) => void; onLink: (l: ContestLoadout, notes: string[]) => void
+}) {
   const [text, setText] = useState('')
   const [err, setErr] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
   const go = async () => {
     const t = text.trim()
     const m = t.match(/[?&]c=([^&#\s]+)/)
+    if (!m && !/^GC1/i.test(t) && isGktoolsLink(t)) {
+      setLoading(true)
+      try {
+        const x = await importGktools(t)
+        onLink(applyGktools(current, x), x.notes)
+        setText(''); setErr(null)
+      } catch (e) {
+        setErr((e as Error).message)
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
     try {
       let code = t
       if (m) {
@@ -544,15 +586,15 @@ function ImportDialog({ open, onClose, onLoad }: { open: boolean; onClose: () =>
     <Dialog open={open} onOpenChange={(o) => { if (!o) { onClose(); setErr(null) } }}>
       <DialogContent className="flex flex-col gap-3 p-4 sm:max-w-lg">
         <div>
-          <DialogTitle className="text-[16px] font-bold">导入编成码</DialogTitle>
-          <DialogDescription className="mt-0.5">贴别人发来的编成码（GC1 开头）或分享链接，会替换现在的编成</DialogDescription>
+          <DialogTitle className="text-[16px] font-bold">导入编成码或链接</DialogTitle>
+          <DialogDescription className="mt-0.5">贴别人发来的编成码（GC1 开头）、本站的分享链接，或 gktools 模拟器的链接（gktools.ris.moe/simulator/?…），会替换现在的编成</DialogDescription>
         </div>
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} aria-label="编成码或分享链接" placeholder="GC1… 或 https://gakumas.wiki/contest?c=GC1…"
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} aria-label="编成码或链接" placeholder={'GC1…\nhttps://gakumas.wiki/contest?c=GC1…\nhttps://gktools.ris.moe/simulator/?stage=…'}
           className="w-full resize-y rounded-xl border border-line bg-surface px-3 py-2 font-mono text-[12.5px] text-ink outline-none focus:border-brand" />
         {err && <p className="text-[12.5px] text-red-600">{err}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="outline" className="h-[44px]" onClick={onClose}>取消</Button>
-          <Button className="h-[44px]" disabled={!text.trim()} onClick={() => void go()}>导入</Button>
+          <Button className="h-[44px]" disabled={!text.trim() || loading} onClick={() => void go()}>{loading ? '导入中…' : '导入'}</Button>
         </div>
       </DialogContent>
     </Dialog>
