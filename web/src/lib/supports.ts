@@ -1,4 +1,4 @@
-import { BASE } from './api'
+import { SPRITES } from './api'
 import type { Pair } from './tiers'
 
 /** 支援卡目录（gkbench.supports.v1）：gkbench/supports.py 从完整主数据生成，GET api/supports。日文、中文都在里面 */
@@ -24,7 +24,7 @@ export type SupportCard = {
 }
 export type SupportCatalog = { format: string; source?: { commit?: string; master_date?: string }; characters: Record<string, Bi>; cards: Record<string, SupportCard> }
 
-export const supportThumbUrl = (id: string) => `${BASE}sprites/support-${id}.webp`
+export const supportThumbUrl = (id: string) => `${SPRITES}support-${id}.webp`
 
 export const pick = (b: Bi | undefined, lang: 'ja' | 'zh') => (b ? (lang === 'zh' ? b.zh ?? b.ja : b.ja) : '')
 export function pairBi(b: Bi | undefined, lang: 'ja' | 'zh', fallback = ''): Pair {

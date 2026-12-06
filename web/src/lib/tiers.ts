@@ -1,4 +1,4 @@
-import { BASE } from './api'
+import { SPRITES } from './api'
 
 /** 强度榜（gkbench.tierboard.v1）：gkbench/tierboard.py 从「六维强度榜」数据包导入，GET api/tiers/<id> */
 
@@ -180,7 +180,7 @@ export const dimHelp = (board: TierBoard | TierBoardV2, d: Dim): [string, string
 /** 百分比：0.448 → 45% */
 export const pct = (x: number) => `${Math.round(x * 100)}%`
 
-export const supportThumbUrl = (id: string) => `${BASE}sprites/support-${id}.webp`
+export const supportThumbUrl = (id: string) => `${SPRITES}support-${id}.webp`
 
 /** 本戦分数：412 万 */
 export const wan = (n: number, digits = 0) => `${(n / 10000).toLocaleString('zh-CN', { maximumFractionDigits: digits, minimumFractionDigits: digits })} 万`

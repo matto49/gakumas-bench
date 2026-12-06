@@ -13,6 +13,8 @@
 # - 只从干净的 worktree 构建（主目录常有别的会话没提交的改动），提交必须已经推到 origin。
 # - 旧 dist 改名为 dist.bak-deploy-<时间>-<提交>，只保留最近 KEEP_BAK 个由本脚本产生的备份；
 #   手工留下的 dist.bak-* 不动。
+# - 静态图根地址在 web/.env.production 的 VITE_SPRITES_BASE（Cloudflare R2，见 docs/operations.md），随提交走；
+#   临时回滚到同源 /sprites/：VITE_SPRITES_BASE= tools/deploy-web.sh（环境变量、空值也算，盖过文件里的）。
 set -euo pipefail
 
 REF=${1:-origin/develop}
@@ -37,6 +39,13 @@ echo "== 构建 $SHA"
 (cd "$WT/web" && rm -rf dist && npm run -s build) > /tmp/deploy-web-build.log 2>&1 || { tail -30 /tmp/deploy-web-build.log; exit 1; }
 INDEX_JS=$(grep -o 'assets/index-[^"]*\.js' "$WT/web/dist/index.html" | head -1)
 [ -n "$INDEX_JS" ] || { echo "构建产物里找不到 index-*.js"; exit 1; }
+# 实际生效的静态图根地址（同 Vite 的规则：环境变量优先，其次 .env.production），确认已写进产物
+SPR=${VITE_SPRITES_BASE-$(sed -n 's/^VITE_SPRITES_BASE=//p' "$WT/web/.env.production" 2>/dev/null | tail -1)}
+SPR=$(printf %s "$SPR" | tr -d '[:space:]')
+if [ -n "$SPR" ]; then
+  grep -qF "${SPR%/}" "$WT"/web/dist/assets/*.js || { echo "构建产物里没有静态图地址 $SPR"; exit 1; }
+fi
+echo "== 静态图走 ${SPR:-同源 /sprites/}"
 
 # 2. 上传到旁边的新目录
 TS=$(date +%Y%m%d-%H%M%S)
@@ -74,4 +83,14 @@ if [ "$LIVE" = "$INDEX_JS" ] && [ "$CODE" = 200 ]; then
   echo "== 已上线 ${SHA}（$LIVE 200）"
 else
   echo "== 检查失败：线上 index 是 ${LIVE}（期望 ${INDEX_JS}），状态 $CODE"; exit 1
+fi
+# 静态图走 R2 时抽一张看能不能拿到（同步漏了、域名或 CORS 配错会在这里暴露）
+if [[ $SPR == http* ]]; then
+  IMG=${SPR%/}/rank-s.webp
+  H=$(curl -sS -o /dev/null -D - -H "Origin: $URL" "$IMG" | tr -d '\r')
+  if grep -q '^HTTP/[0-9.]* 200' <<<"$H" && grep -qi '^access-control-allow-origin:' <<<"$H"; then
+    echo "== 静态图 $IMG 200，带 CORS"
+  else
+    echo "== 警告：静态图 $IMG 不通或没带 CORS，先 tools/sync-r2.sh --check、看 R2 的 CORS 设置"; grep -i '^HTTP\|^access-control' <<<"$H"; exit 1
+  fi
 fi

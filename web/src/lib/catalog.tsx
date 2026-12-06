@@ -1,6 +1,6 @@
 import { createContext, Fragment, useContext, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, BASE, type Catalog } from './api'
+import { api, SPRITES, type Catalog } from './api'
 import { apiKey } from './query'
 import { CATEGORY_JA, CATEGORY_ZH, IDOL_STYLE, IDOL_STYLE_ZH, PLAN, PLAN_ZH, setGameLang } from './game'
 
@@ -70,9 +70,9 @@ export function useTerms() {
   return lang === 'zh' ? { plan: PLAN_ZH, category: CATEGORY_ZH, style: IDOL_STYLE_ZH } : { plan: PLAN, category: CATEGORY_JA, style: IDOL_STYLE }
 }
 
-export const spriteUrl = (asset: string) => `${BASE}sprites/${asset}.png`
-export const idolThumbUrl = (id: string) => `${BASE}sprites/idol-${id}.webp`
-export const gradeUrl = (key: string) => `${BASE}sprites/rank-${key}.webp`
+export const spriteUrl = (asset: string) => `${SPRITES}${asset}.png`
+export const idolThumbUrl = (id: string) => `${SPRITES}idol-${id}.webp`
+export const gradeUrl = (key: string) => `${SPRITES}rank-${key}.webp`
 
 export function cardName(cat: Catalog | null, id: string, u = 0) {
   const c = cat?.cards[id]

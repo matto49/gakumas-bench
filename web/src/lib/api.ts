@@ -1,5 +1,9 @@
 // 接口：和 Go 服务器（server/）一一对应
+import { spritesBase } from './assetBase'
+
 export const BASE = import.meta.env.BASE_URL // '/'
+/** 静态图根地址：线上是 R2（VITE_SPRITES_BASE），没配走同源 /sprites/ */
+export const SPRITES = spritesBase(import.meta.env.VITE_SPRITES_BASE, BASE)
 
 export class ApiError extends Error {
   status: number

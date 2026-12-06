@@ -1,6 +1,6 @@
 /** 美术资源（gkbench.gallery.v1）：gkbench/gallery.py 生成，GET api/site/gallery。
  * 图在 sprites/gallery/ 下，由 gkmas-assets/tools/export_gallery.py 从游戏资源导出 */
-import { BASE } from './api'
+import { SPRITES } from './api'
 import type { Bi } from './site'
 
 /** icon：游戏自带的圆形头像（脸居中、带角色色的圈） */
@@ -20,7 +20,7 @@ export type Gallery = {
   heads: GalleryOutfit[]
 }
 
-const G = `${BASE}sprites/gallery/`
+const G = `${SPRITES}gallery/`
 /** 图重新导出后改这个：sprites/ 浏览器缓存 7 天，换了版本号才会重新下载（11-19 卡面改回 9:16 / 16:9） */
 const V = '?v=2'
 export const standUrl = (c: string) => `${G}chr/${c}-full.webp${V}`
