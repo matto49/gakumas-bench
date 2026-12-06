@@ -234,7 +234,7 @@ function BoardTabs({ current }: { current?: string }) {
       {boards.map((b) => (
         <Link key={b.id} to={`/tiers/${b.id}`} aria-current={b.id === current ? 'page' : undefined}
           className={cx('rounded-full border px-3 py-1 text-[13px] transition-colors duration-150', b.id === current ? 'border-ink bg-ink text-white' : 'border-line text-ink-2 hover:border-line-strong hover:text-ink')}>
-          {b.class.replace(/\s*·\s*/, ' · ')}
+          {b.class.replace(/\s*·\s*/, ' · ')}{b.partial && <span className="ml-1 opacity-70">{b.partial.done}/{b.partial.total}</span>}
         </Link>
       ))}
     </nav>
@@ -260,6 +260,11 @@ function TiersBoard({ board }: { board: AnyBoard }) {
   return (
     <div className="space-y-8">
       <BoardTabs current={board.id} />
+      {board.partial && (
+        <p className="rounded-xl border border-[oklch(0.86_0.08_75)] bg-[oklch(0.97_0.03_80)] px-4 py-3 text-[13px] text-ink-2">
+          本流派还在计算：已完成 {board.partial.done} / {board.partial.total} 张。平均分和划档线要等全部跑完才定，现在的档位和名次只供参考。
+        </p>
+      )}
       <PageHeader
         title={board.title}
         sub={<>{klass} · {board.cards.length} 张偶像卡 · 六维总分 · 收集的对局 {board.counts.records.toLocaleString()} 份 · 模拟 {Math.round((board.counts.games + board.counts.sim_games) / 10000).toLocaleString()} 万局{isV2(board) && <> · 实战、上限按 H.I.F 评价分计</>}</>}
@@ -283,7 +288,7 @@ function TiersBoard({ board }: { board: AnyBoard }) {
 
       <section>
         <SectionTitle right={<Help tip={isV2(board)
-          ? `六维总分 = 各维得分 × 权重，满分 100。实战、上限按 H.I.F 评价分计：前战到 ${(board.eval?.full[0] ?? 1400000) / 10000} 万、后战到 ${(board.eval?.full[1] ?? 2400000) / 10000} 万以内按游戏的评价公式，越接近这条线每分换得越少；超过以后游戏里不再加分，本榜仍按每 1 万分 ${board.eval?.tail_per_10k ?? 2} 点计入。评价公式取自 gakumas-tools（社区反推），经 11,561 份排行榜记录核对与游戏一致。`
+          ? `六维总分 = 各维得分 × 权重，满分 100。实战、上限按强度榜评价分计：在 H.I.F 的评价公式（gakumas-tools 社区反推，经 11,561 份排行榜记录核对）之外，前战 ${(board.eval?.floor?.[0] ?? 300000) / 10000} 万、后战 ${(board.eval?.floor?.[1] ?? 600000) / 10000} 万以下游戏不给评价的部分，本榜每 1 万分记 ${board.eval?.floor_per_10k?.[0] ?? 50} / ${board.eval?.floor_per_10k?.[1] ?? 40} 点（照顾以通关为目标的玩家）；前战超过 ${(board.eval?.full[0] ?? 1400000) / 10000} 万、后战超过 ${(board.eval?.full[1] ?? 2400000) / 10000} 万后游戏里不再加分，本榜每 1 万分记 ${board.eval?.tail_per_10k ?? 5} 点。`
           : '六维总分 = 各维得分 × 权重，满分 100。本戦总分 = 前战 × 1.2 + 后战；模拟成绩来自同一套打法，各卡之间可比。'} />}>六个维度怎么算</SectionTitle>
         <DimsExplain board={board} />
       </section>

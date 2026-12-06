@@ -11,6 +11,7 @@ import { TierCommentList, TierVotePanel } from '../components/TierVote'
 import { CardScene } from '../components/CustomStats'
 import { Bi, SourceLine, TierBadge, useTierNames } from './Tiers'
 import { Bar, CardChip, Hist, Panel, Radar, Stat, Thing } from './TierCard'
+import { PlayDemos } from './PlayDemos'
 
 /** v2 单卡页（本站自跑的榜）：没有 V 模型，改看打满率、关键卡保持率、最好 5 套牌组的入选率 */
 
@@ -41,7 +42,8 @@ export function TierCardV2View({ board, c }: { board: TierBoardV2; c: TierCardV2
   const idol = cat?.idols[c.id]
   const u = c.usage
   const parts = board.dims.map((d) => ({ d, got: board.weights[d] * c.score[d], full: board.weights[d] * 100 }))
-  const deck = [...c.deck.rows].sort((a, b) => b.in_best - a.in_best || b.adoption - a.adoption)
+  const nDeck = c.deck.n ?? 5
+  const deck = [...c.deck.rows].filter((r) => nDeck <= 5 || r.in_best >= 0.1).sort((a, b) => b.in_best - a.in_best || b.adoption - a.adoption)
   const must = deck.filter((r) => r.in_best === 1).length
   const keys = c.key_cards.top.slice(0, 6)
   const upOf = (id: string) => deck.find((r) => r.id === id)?.upgrade ?? 0
@@ -51,7 +53,8 @@ export function TierCardV2View({ board, c }: { board: TierBoardV2; c: TierCardV2
   const idx = board.cards.indexOf(c)
   const prev = board.cards[idx - 1], next = board.cards[idx + 1]
   const [f1, f2] = board.eval?.full ?? [1_400_000, 2_400_000]
-  const tail = board.eval?.tail_per_10k ?? 2
+  const tail = board.eval?.tail_per_10k ?? 5
+  const fl = board.eval?.floor ?? [300000, 600000], flr = board.eval?.floor_per_10k ?? [50, 40]
   const share = c.tier_share[c.tier] ?? 0
 
   const drinkRow = (ds: string[]) => (
@@ -112,7 +115,7 @@ export function TierCardV2View({ board, c }: { board: TierBoardV2; c: TierCardV2
         <Panel title="六维" sub="本流派最高 = 100">
           <Radar c={c} board={board} />
         </Panel>
-        <Panel title="六维明细" sub="原始值 → 分数" className="lg:col-span-2" help={<>实战、上限的原始值是 H.I.F 评价里前战 + 后战那部分的期望（{wan(f1)} / {wan(f2)} 打满；超出部分游戏不加分，强度榜按每 1 万分 {tail} 点小幅计入）</>}>
+        <Panel title="六维明细" sub="原始值 → 分数" className="lg:col-span-2" help={<>实战、上限的原始值是强度榜评价分的期望：H.I.F 评价公式里前战 + 后战那部分，另外前战 {wan(fl[0])}、后战 {wan(fl[1])} 以下每 1 万分记 {flr[0]} / {flr[1]} 点，超过 {wan(f1)} / {wan(f2)} 打满线后每 1 万分记 {tail} 点</>}>
           <table className="w-full text-[13px]">
             <thead className="text-[11.5px] text-ink-3"><tr><th className="pb-1 text-left font-normal">维度</th><th className="pb-1 text-right font-normal">原始值</th><th className="w-[38%] pb-1" /><th className="pb-1 text-right font-normal">分数</th><th className="pb-1 text-right font-normal">失分</th></tr></thead>
             <tbody>
@@ -168,7 +171,7 @@ export function TierCardV2View({ board, c }: { board: TierBoardV2; c: TierCardV2
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="推荐牌组" sub="最好 5 套牌组里的入选率" help="玩家牌组里模拟成绩最好的 5 套：每张卡出现在几套里。卡下面的数字是入选率，悬停看收集记录里的采用率">
+        <Panel title="推荐牌组" sub={`最好 ${nDeck} 套牌组里的入选率`} help={`玩家牌组里模拟成绩最好的 ${nDeck} 套：每张卡出现在几套里（只列至少一成的）。卡下面的数字是入选率，悬停看收集记录里的采用率`}>
           <div className="flex flex-wrap gap-1">
             {deck.map((r) => (
               <CardChip key={r.id + r.upgrade} id={r.id} name={{ ...names.card(r.id, r.upgrade), sub: `${names.card(r.id, r.upgrade).sub ?? ''}${names.card(r.id, r.upgrade).sub ? ' · ' : ''}采用率 ${pct(r.adoption)}` }} customized={false} onOpen={setOpen}>
@@ -176,15 +179,15 @@ export function TierCardV2View({ board, c }: { board: TierBoardV2; c: TierCardV2
               </CardChip>
             ))}
           </div>
-          <p className="mt-3 text-[13px] text-ink-2">5 套都带的 <b className="num text-ink">{must}</b> 张 · 牌组多为 {u.deck_size[0]}–{u.deck_size[1]} 张</p>
+          <p className="mt-3 text-[13px] text-ink-2">{nDeck} 套都带的 <b className="num text-ink">{must}</b> 张 · 牌组多为 {u.deck_size[0]}–{u.deck_size[1]} 张</p>
           {(d1.length > 0 || d2.length > 0) && (
             <div className="mt-3 space-y-2 border-t border-line pt-3">
               {sameDrinks ? (
-                <><p className="text-[12px] text-ink-3">最优饮料（前战、后战相同）</p>{drinkRow(d2)}</>
+                <><p className="text-[12px] text-ink-3">推荐饮料（前战、后战相同）</p>{drinkRow(d2)}</>
               ) : (
                 <>
-                  <p className="text-[12px] text-ink-3">最优饮料 · 前战</p>{drinkRow(d1)}
-                  <p className="text-[12px] text-ink-3">最优饮料 · 后战</p>{drinkRow(d2)}
+                  <p className="text-[12px] text-ink-3">推荐饮料 · 前战</p>{drinkRow(d1)}
+                  <p className="text-[12px] text-ink-3">推荐饮料 · 后战</p>{drinkRow(d2)}
                 </>
               )}
             </div>
@@ -286,6 +289,8 @@ export function TierCardV2View({ board, c }: { board: TierBoardV2; c: TierCardV2
           <div className="mt-4 border-t border-line pt-3"><SourceLine board={board} /></div>
         </Panel>
       </div>
+
+      <PlayDemos id={c.id} buffLabel={(['好调', '集中', '好印象', '干劲', '全力'] as const).find((k) => board.class.includes(k)) ?? (board.class.includes('强气') ? '指针' : undefined)} />
 
       <TierCommentList board={board.id} card={c.id} />
 

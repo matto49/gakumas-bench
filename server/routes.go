@@ -77,6 +77,9 @@ func headAsGet(next http.Handler) http.Handler {
 // 强度榜、配置频率、首页小文件的名字：小写字母、数字、连字符
 var staticName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
+// idolCardName：偶像卡 id（i_card-hrnm-3-017），带下划线，不能用 staticName
+var idolCardName = regexp.MustCompile(`^i_card-[a-z0-9-]{1,48}$`)
+
 // staticJSON：$static/<子目录>/<路径参数>.json，名字不合法或文件不在回 404；每次都问一下有没有更新（没变回 304）
 func staticJSON(static, sub, param string) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -148,6 +151,15 @@ func (app *App) routes(static, web string) http.Handler {
 	api.GET("/site/:name", staticJSON(static, "site", "name"))
 	// 角色强度榜：python -m gkbench.tierboard 导入（index.json 是目录，<id>.json 是一张榜）
 	api.GET("/tiers/:id", staticJSON(static, "tiers", "id"))
+	// 强度榜单卡页的「打牌策略」：每张偶像卡的模拟示范局（playbook/<偶像卡 id>.json，强度榜自跑流程生成）
+	api.GET("/playbook/:id", func(c *gin.Context) {
+		id := c.Param("id")
+		if !idolCardName.MatchString(id) {
+			http.NotFound(c.Writer, c.Request)
+			return
+		}
+		serveIfExists(c, filepath.Join(static, "playbook", id+".json"))
+	})
 	// 强度榜的玩家评级（tiervotes.go）：汇总谁都能看，投票要登录
 	open.GET("/tiers/:id/votes", h(app.handleTierVotes(static)))
 	auth.PUT("/tiers/:id/votes/:card", h(app.handleTierVote(static)))

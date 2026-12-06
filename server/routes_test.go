@@ -133,3 +133,16 @@ func TestRoutesScreenshotAssets(t *testing.T) {
 		t.Errorf("模型目录不能读到上一级：%d", w.Code)
 	}
 }
+
+func TestRoutesPlaybook(t *testing.T) {
+	_, h, data := routesApp(t)
+	dir := filepath.Join(data, "static", "playbook")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "i_card-hrnm-3-017.json"), []byte(`{"battles":{}}`), 0o644)
+	if w := serve(h, "GET", "/api/playbook/i_card-hrnm-3-017"); w.Code != 200 || !strings.Contains(w.Body.String(), "battles") {
+		t.Errorf("示范局：%d %s", w.Code, w.Body.String())
+	}
+	if w := serve(h, "GET", "/api/playbook/i_card-none"); w.Code != 404 {
+		t.Errorf("没有的卡 404：%d", w.Code)
+	}
+}

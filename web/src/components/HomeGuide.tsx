@@ -284,7 +284,7 @@ export function UpdateList({ items, limit }: { items: SiteUpdates['items']; limi
 export function ModeEntries({ sets, board }: { sets: SetInfo[] | null; board: TierBoard | null }) {
   const count = (k: string) => sets?.find((s) => s.set === k)?.problems
   const modes = [
-    { key: 'hif', name: 'H.I.F', tier: board ? <Link to={`/tiers/${board.id}`} className="font-semibold text-brand-ink hover:underline">好印象 · {board.cards.length} 张</Link> : null },
+    { key: 'hif', name: 'H.I.F', tier: board ? <Link to="/tiers" className="font-semibold text-brand-ink hover:underline">六个流派</Link> : null },
     { key: 'nia', name: 'N.I.A', tier: null },
     { key: 'hajime', name: '初', tier: null },
   ]

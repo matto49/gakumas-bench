@@ -16,7 +16,7 @@ export function Home() {
   const now = useApi<SiteNow>('api/site/now')
   const updates = useApi<SiteUpdates>('api/site/updates')
   const tiers = useTierBoard(undefined)
-  // 首页固定展示缺省榜（v1 格式）
+  // 首页展示缺省榜（感性·好调；其余流派在强度榜页切换）
   const homeBoard = tiers.data as TierBoard | null
   return (
     <div>
@@ -39,7 +39,7 @@ export function Home() {
 
         <section className="mb-12">
           <GuideTitle
-            sub="理性 · 好印象 31 张偶像卡在 H.I.F 本戦里的六维强度。数据：小泉ケンタロう，对局记录截至 11-14。"
+            sub={homeBoard ? `${homeBoard.class.replace(/\s*·\s*/, ' · ')} ${homeBoard.cards.length} 张偶像卡在 H.I.F 本戦里的六维强度（共六个流派）。数据：${homeBoard.source.author}自跑模拟，${homeBoard.source.date ?? ''}。` : 'H.I.F 本戦里的六维强度。'}
             right={<MoreLink to="/tiers">完整榜单和六维</MoreLink>}
           >
             角色强度榜

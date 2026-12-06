@@ -62,7 +62,7 @@ export type TierCard = {
 
 /** v2（本站自跑，gkbench.tierboard.v2）：实战 / 上限按 H.I.F 评价分；没有 deck_value 模型 */
 export type Reach = { both: number; mid1: number; final: number }
-export type BattleV2 = { label: string; best_drinks?: string[]; own: Quant; best: Quant; hist: { edges: number[]; own: number[]; best: number[] }; templates: number }
+export type BattleV2 = { label: string; best_drinks?: string[]; sim_drinks?: string[]; own: Quant; best: Quant; hist: { edges: number[]; own: number[]; best: number[] }; templates: number }
 export type TierCardV2 = Omit<TierCard, 'deck' | 'key_cards' | 'battles' | 'records' | 'usage' | 'model' | 'sim' | 'confident' | 'real'> & {
   z: number
   may_cross: boolean
@@ -71,7 +71,7 @@ export type TierCardV2 = Omit<TierCard, 'deck' | 'key_cards' | 'battles' | 'reco
   reach: { own: Reach; best: Reach }
   key_cards: { top: { id: string; retention: number }[]; bottom: [] }
   key2: { ids: string[]; retention: number }
-  deck: { rows: { id: string; upgrade: number; in_best: number; copies_best: number; adoption: number }[] }
+  deck: { rows: { id: string; upgrade: number; in_best: number; copies_best: number; adoption: number }[]; n?: number }
   battles: { mid1: BattleV2; final: BattleV2; total: BattleV2 }
   usage: { n: number; supports: { id: string; share: number }[]; items: { id: string; share: number }[]; params: Record<'vocal' | 'dance' | 'visual', Stat>; stamina: number; deck_size: [number, number] }
 }
@@ -94,16 +94,18 @@ export type TierBoard = {
   /** v2：以本流派平均分为中心划档（总分的 z 值过 lines 依次为 S / A / B / C，其余 D）；cross：重采样留档比例低于它算可能跨档 */
   tiering?: { kind: 'z'; lines: number[]; mean: number; sd: number; cross: number }
   /** v2：评价分口径（打满线、超过后每 1 万分记几点） */
-  eval?: { full: [number, number]; tail_per_10k: number }
+  eval?: { full: [number, number]; tail_per_10k: number; floor?: [number, number]; floor_per_10k?: [number, number] }
   dim_help?: Partial<Record<Dim, [string, string]>>
+  /** v2：流派还没跑完时，已完成 / 总张数（档位和名次暂不可信） */
+  partial?: { done: number; total: number }
 }
 export type TierBoardV2 = Omit<TierBoard, 'cards'> & { format: 'gkbench.tierboard.v2'; cards: TierCardV2[]; tiering: NonNullable<TierBoard['tiering']> }
 export const isV2 = (b: TierBoard | TierBoardV2): b is TierBoardV2 => b.format === 'gkbench.tierboard.v2'
 
-export type TierIndex = { boards: { id: string; title: string; scenario: string; class: string; source: TierBoard['source']; cards: number; top: string[]; format?: TierBoard['format'] }[] }
+export type TierIndex = { boards: { id: string; title: string; scenario: string; class: string; source: TierBoard['source']; cards: number; top: string[]; format?: TierBoard['format']; partial?: { done: number; total: number } }[] }
 
 /** index 读不到时的缺省榜 */
-export const DEFAULT_BOARD = 'hif-koinsho-202611'
+export const DEFAULT_BOARD = 'hif-parameter-buff-202612'
 
 /** 流派的固定顺序（榜单切换按这个排）：感性 好调 / 集中，理性 好印象 / 干劲，非凡 强气 / 全力 */
 export const STYLE_ORDER = ['好调', '集中', '好印象', '干劲', '强气', '全力']
