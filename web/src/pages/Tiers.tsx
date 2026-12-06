@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowDown, ArrowUp, ChevronLeft, ExternalLink } from 'lucide-react'
 import { useApi } from '../lib/hooks'
 import { cardName, idolName, useCatalog, useLang, useTerms } from '../lib/catalog'
-import { DEFAULT_BOARD, DIM_LABEL, dimHelp, isV2, mayCross, pairOf, pct, splitIdol, styleOf, STYLE_ORDER, tierLine, tierRule, TIER_STYLE, type Dim, type Pair, type Tier, type TierBoard, type TierBoardV2, type TierCard, type TierCardV2, type TierIndex } from '../lib/tiers'
+import { boardOrder, DEFAULT_BOARD, DIM_LABEL, dimHelp, isV2, MERGED_BOARDS, mayCross, pairOf, pct, splitIdol, tierLine, tierRule, TIER_STYLE, type Dim, type Pair, type Tier, type TierBoard, type TierBoardV2, type TierCard, type TierCardV2, type TierIndex } from '../lib/tiers'
 import { cx, Empty, ErrorState, Help, IdolThumb, PageHeader, SectionTitle, Skeleton } from '../components/ui'
 import { useTierVotes, VoteChip } from '../components/TierVote'
 import type { TierVoteSummary } from '../lib/tiers'
@@ -14,10 +14,10 @@ export function useTierBoard(id: string | undefined) {
   return useApi<TierBoard | TierBoardV2>(`api/tiers/${id ?? DEFAULT_BOARD}`)
 }
 
-/** 榜单目录（api/tiers/index），按流派固定顺序排 */
+/** 榜单目录（api/tiers/index），按培育计划、流派的固定顺序排 */
 export function useTierIndex() {
   const r = useApi<TierIndex>('api/tiers/index')
-  const boards = useMemo(() => [...(r.data?.boards ?? [])].sort((a, b) => STYLE_ORDER.indexOf(styleOf(a.class)) - STYLE_ORDER.indexOf(styleOf(b.class))), [r.data])
+  const boards = useMemo(() => [...(r.data?.boards ?? [])].sort((a, b) => boardOrder(a.class) - boardOrder(b.class)), [r.data])
   return { ...r, boards }
 }
 
@@ -104,7 +104,7 @@ function BigCard({ c, board, vote, comments }: { c: AnyCard; board: AnyBoard; vo
         <span className="absolute -top-2 -left-2"><RankDot c={c} board={board} /></span>
       </div>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[12px] text-ink-3">{label.character}</p>
+        <p className="truncate text-[12px] text-ink-3">{label.character}{mixed(board) && <span className="ml-1.5 rounded-[3px] bg-surface-2 px-1 text-[11px] text-ink-2">{c.style_label}</span>}</p>
         <p className="truncate font-bold text-ink group-hover:text-brand-ink">{label.name}</p>
         {label.nameSub && <p className="-mt-0.5 truncate text-[11.5px] text-ink-3">{label.nameSub}</p>}
         <p className="mt-0.5 flex items-baseline gap-2">
@@ -133,6 +133,7 @@ function SmallCard({ c, board, vote, comments }: { c: AnyCard; board: AnyBoard; 
       </span>
       <span className="disp mt-1.5 text-[20px] leading-none text-ink">{c.total.toFixed(1)}</span>
       <span className="mt-1 w-full truncate text-[11.5px] text-ink-2">{label.character}</span>
+      {mixed(board) && <span className="text-[10.5px] text-ink-3">{c.style_label}</span>}
       <span className="w-full truncate text-[11px] text-ink-3 group-hover:text-brand-ink">{label.name}</span>
       <VoteChip s={vote} comments={comments} className="mt-0.5" />
     </Link>
@@ -225,12 +226,15 @@ export function SourceLine({ board }: { board: AnyBoard }) {
   )
 }
 
-/** 流派切换：目录里有几张榜就几个 */
+/** 按培育计划合并的榜（两个以上流派）：卡片上标出各自的流派 */
+const mixed = (b: AnyBoard) => 'styles' in b && !!b.styles && b.styles.length > 1
+
+/** 榜单切换（按培育计划）：目录里有几张榜就几个 */
 function BoardTabs({ current }: { current?: string }) {
   const { boards } = useTierIndex()
   if (boards.length < 2) return null
   return (
-    <nav aria-label="流派" className="flex flex-wrap gap-1.5">
+    <nav aria-label="培育计划" className="flex flex-wrap gap-1.5">
       {boards.map((b) => (
         <Link key={b.id} to={`/tiers/${b.id}`} aria-current={b.id === current ? 'page' : undefined}
           className={cx('rounded-full border px-3 py-1 text-[13px] transition-colors duration-150', b.id === current ? 'border-ink bg-ink text-white' : 'border-line text-ink-2 hover:border-line-strong hover:text-ink')}>
@@ -243,8 +247,10 @@ function BoardTabs({ current }: { current?: string }) {
 
 export function Tiers({ fallback }: { fallback?: string } = {}) {
   const { board: param } = useParams()
-  const id = param ?? fallback
+  const merged = param ? MERGED_BOARDS[param] : undefined
+  const id = merged?.[0] ?? param ?? fallback
   const { data: board, error, reload } = useTierBoard(id)
+  if (merged) return <Navigate replace to={`/tiers/${merged[0]}?style=${encodeURIComponent(merged[1])}`} />
   if (error) return <ErrorState error={error} onRetry={reload} />
   if (!board) return <div className="space-y-3"><Skeleton className="h-10 w-80" /><Skeleton className="h-48" /><Skeleton className="h-48" /></div>
   return <TiersBoard board={board} />
@@ -252,22 +258,41 @@ export function Tiers({ fallback }: { fallback?: string } = {}) {
 
 function TiersBoard({ board }: { board: AnyBoard }) {
   const names = useTierNames(board)
-  const klass = board.cards.length ? `${names.plan(board.cards[0])} · ${names.style(board.cards[0])}` : board.class
-  const all = board.cards as AnyCard[]
+  // 按计划合并的榜（styles 有两个以上）：可以只看一个流派（?style=好调）；名次、档位仍是整张榜里的
+  const styles = 'styles' in board && board.styles && board.styles.length > 1 ? board.styles : null
+  const [sp, setSp] = useSearchParams()
+  const style = styles && styles.includes(sp.get('style') ?? '') ? sp.get('style') : null
+  const klass = styles ? board.class : board.cards.length ? `${names.plan(board.cards[0])} · ${names.style(board.cards[0])}` : board.class
+  const everyone = board.cards as AnyCard[]
+  const all = style ? everyone.filter((c) => c.style_label === style) : everyone
+  const shownBoard = style ? ({ ...board, cards: all } as AnyBoard) : board
   const tiers = (['S', 'A', 'B', 'C', 'D'] as Tier[]).map((t) => ({ t, cards: all.filter((c) => c.tier === t) })).filter((x) => x.cards.length)
   const voteData = useTierVotes(board.id).data
   const votes = voteData?.cards
   return (
     <div className="space-y-8">
       <BoardTabs current={board.id} />
+      {styles && (
+        <div role="group" aria-label="流派" className="-mt-5 flex flex-wrap items-center gap-1.5 text-[13px]">
+          <span className="text-ink-3">流派</span>
+          {[null, ...styles].map((s) => (
+            <button key={s ?? ''} type="button" aria-pressed={style === s} onClick={() => setSp(s ? { style: s } : {}, { replace: true })}
+              className={cx('min-h-[32px] cursor-pointer rounded-full border px-3 transition-colors duration-150',
+                style === s ? 'border-brand bg-brand-tint text-brand-ink' : 'border-line text-ink-2 hover:border-line-strong hover:text-ink')}>
+              {s ?? '全部'}{s && <span className="num ml-1 opacity-70">{everyone.filter((c) => c.style_label === s).length}</span>}
+            </button>
+          ))}
+          {style && <span className="text-[12px] text-ink-3">名次和档位仍按整张{board.class}榜算</span>}
+        </div>
+      )}
       {board.partial && (
         <p className="rounded-xl border border-[oklch(0.86_0.08_75)] bg-[oklch(0.97_0.03_80)] px-4 py-3 text-[13px] text-ink-2">
-          本流派还在计算：已完成 {board.partial.done} / {board.partial.total} 张。平均分和划档线要等全部跑完才定，现在的档位和名次只供参考。
+          本榜还在计算：已完成 {board.partial.done} / {board.partial.total} 张。平均分和划档线要等全部跑完才定，现在的档位和名次只供参考。
         </p>
       )}
       <PageHeader
         title={board.title}
-        sub={<>{klass} · {board.cards.length} 张偶像卡 · 六维总分 · 收集的对局 {board.counts.records.toLocaleString()} 份 · 模拟 {Math.round((board.counts.games + board.counts.sim_games) / 10000).toLocaleString()} 万局{isV2(board) && <> · 实战、上限按 H.I.F 评价分计</>}</>}
+        sub={<>{klass}{styles && `（${styles.join(' + ')}）`} · {board.cards.length} 张偶像卡 · 六维总分 · 收集的对局 {board.counts.records.toLocaleString()} 份 · 模拟 {Math.round((board.counts.games + board.counts.sim_games) / 10000).toLocaleString()} 万局{isV2(board) && <> · 实战、上限按 H.I.F 评价分计</>}</>}
         right={<SourceLine board={board} />}
       />
       <div className="space-y-3">
@@ -295,7 +320,7 @@ function TiersBoard({ board }: { board: AnyBoard }) {
 
       <section>
         <SectionTitle>全部数据</SectionTitle>
-        <SortTable board={board} />
+        <SortTable board={shownBoard} />
       </section>
     </div>
   )

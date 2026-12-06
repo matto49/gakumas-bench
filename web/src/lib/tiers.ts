@@ -99,17 +99,30 @@ export type TierBoard = {
   /** v2：流派还没跑完时，已完成 / 总张数（档位和名次暂不可信） */
   partial?: { done: number; total: number }
 }
-export type TierBoardV2 = Omit<TierBoard, 'cards'> & { format: 'gkbench.tierboard.v2'; cards: TierCardV2[]; tiering: NonNullable<TierBoard['tiering']> }
+/** styles：按培育计划合并的榜里有哪几个流派（12-06 起；卡上的 style_label 是各自的流派） */
+export type TierBoardV2 = Omit<TierBoard, 'cards'> & { format: 'gkbench.tierboard.v2'; cards: TierCardV2[]; tiering: NonNullable<TierBoard['tiering']>; styles?: string[] }
 export const isV2 = (b: TierBoard | TierBoardV2): b is TierBoardV2 => b.format === 'gkbench.tierboard.v2'
 
 export type TierIndex = { boards: { id: string; title: string; scenario: string; class: string; source: TierBoard['source']; cards: number; top: string[]; format?: TierBoard['format']; partial?: { done: number; total: number } }[] }
 
 /** index 读不到时的缺省榜 */
-export const DEFAULT_BOARD = 'hif-parameter-buff-202612'
+export const DEFAULT_BOARD = 'hif-sense-202612'
 
-/** 流派的固定顺序（榜单切换按这个排）：感性 好调 / 集中，理性 好印象 / 干劲，非凡 强气 / 全力 */
+/** 流派的固定顺序：感性 好调 / 集中，理性 好印象 / 干劲，非凡 强气 / 全力 */
 export const STYLE_ORDER = ['好调', '集中', '好印象', '干劲', '强气', '全力']
-export const styleOf = (klass: string) => STYLE_ORDER.find((x) => klass.includes(x)) ?? klass
+export const PLAN_ORDER = ['感性', '理性', '非凡']
+/** 榜单切换的顺序：先按培育计划，同一计划里按流派（class 是「感性」或旧的「感性 · 好调」） */
+export const boardOrder = (klass: string) => {
+  const p = PLAN_ORDER.findIndex((x) => klass.startsWith(x)), s = STYLE_ORDER.findIndex((x) => klass.includes(x))
+  return (p < 0 ? 9 : p) * 10 + (s < 0 ? 0 : s + 1)
+}
+
+/** 12-06 按培育计划合并（群友：集中、好调拆开排没有意义）之前的流派榜编号 → [计划榜, 流派]：旧链接跳到计划榜并带上流派筛选 */
+export const MERGED_BOARDS: Record<string, [string, string]> = {
+  'hif-parameter-buff-202612': ['hif-sense-202612', '好调'], 'hif-lesson-buff-202612': ['hif-sense-202612', '集中'],
+  'hif-review-202612': ['hif-logic-202612', '好印象'], 'hif-aggressive-202612': ['hif-logic-202612', '干劲'],
+  'hif-concentration-202612': ['hif-anomaly-202612', '强气'], 'hif-full-power-202612': ['hif-anomaly-202612', '全力'],
+}
 
 export const DIM_LABEL: Record<Dim, string> = {
   ceiling: '上限',
@@ -153,7 +166,7 @@ export function tierLine(board: TierBoard | TierBoardV2, t: Tier) {
 export function tierRule(board: TierBoard | TierBoardV2) {
   if (board.tiering) {
     const { mean, sd } = board.tiering
-    return `档位以本流派所有卡的平均分（${mean.toFixed(1)}）为中心：高出 1.5 个标准差（σ = ${sd.toFixed(1)}）为 S，高出 0.5σ 为 A，±0.5σ 以内为 B，低 0.5～1σ 为 C，再低为 D`
+    return `档位以本榜所有卡的平均分（${mean.toFixed(1)}）为中心：高出 1.5 个标准差（σ = ${sd.toFixed(1)}）为 S，高出 0.5σ 为 A，±0.5σ 以内为 B，低 0.5～1σ 为 C，再低为 D`
   }
   return '档位 = 六维总分 ÷ 第一名'
 }

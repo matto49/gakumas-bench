@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, Navigate, useParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { spriteUrl, useCatalog } from '../lib/catalog'
-import { DIM_HELP, DIM_LABEL, isV2, supportThumbUrl, wan, type Battle, type Dim, type Pair, type TierCard, type TierCardV2 } from '../lib/tiers'
+import { DIM_HELP, DIM_LABEL, isV2, MERGED_BOARDS, supportThumbUrl, wan, type Battle, type Dim, type Pair, type TierCard, type TierCardV2 } from '../lib/tiers'
 import { cx, ErrorState, Help, IdolThumb, Skeleton, Tip } from '../components/ui'
 import { CardDetail, CardImage, Meta, RarityTag } from '../components/CardDetail'
 import { ItemDetail } from '../components/ItemDetail'
@@ -166,7 +166,9 @@ export function Thing({ asset, size = 36 }: { asset?: string; size?: number }) {
 }
 
 export function TierCardPage() {
-  const { board: boardId, card: cardId } = useParams()
+  const { board: param, card: cardId } = useParams()
+  const merged = param ? MERGED_BOARDS[param] : undefined   // 合并前的流派榜链接：跳到计划榜的同一张卡
+  const boardId = merged?.[0] ?? param
   const { data: board, error, reload } = useTierBoard(boardId)
   const cat = useCatalog()
   const names = useTierNames(board)
@@ -174,6 +176,7 @@ export function TierCardPage() {
   const [item, setItem] = useState<string | null>(null)
   const detail = useDetailPopup()
   const insights = useApi<GuideInsights>('api/guides/insights-hif')
+  if (merged && cardId) return <Navigate replace to={`/tiers/${merged[0]}/${cardId}`} />
   if (error) return <ErrorState error={error} onRetry={reload} />
   if (!board) return <div className="space-y-3"><Skeleton className="h-24" /><Skeleton className="h-64" /></div>
   const found = (board.cards as (TierCard | TierCardV2)[]).find((x) => x.id === cardId)
