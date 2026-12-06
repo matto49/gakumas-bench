@@ -187,6 +187,8 @@ H.I.F / N.I.A / 初的 `insights-<模式>.json` 里，排行榜记录的 `deck_c
 
 竞技场模拟（网页 /contest，接口 `server/contest.go`）：用 GKMS 作者提供的竞技场模拟运行包，作者保留所有权利，**包不进本仓库**，放在私有仓库 `matto49/gakumas-bench-private` 的 `contest/` 和服务器 `/opt/gkbench/GKMSContest/`（目录结构原样，`PACKAGE` 记版本）。服务器上在包根 `sh GKMSContest/native/build.sh` 编原生库；systemd 加 `GKBENCH_CONTEST_ROOT=/opt/gkbench/GKMSContest`、`GKBENCH_CONTEST_PYTHON=/opt/gkbench/app/.venv/bin/python`（包要 Python 3.12 / 3.13，只用标准库）。没配这两个变量时竞技场接口回 503，其他页面不受影响。每个模拟任务开一个子进程（nice 10、2 个进程、超时 120 秒），全站同时一个，任务目录 `$GKBENCH_DATA/contest/jobs/`，7 天后清理。新赛季：作者发新包后，私有仓库里整个替换 `contest/` 并改 `PACKAGE`，服务器上把旧目录改名 `GKMSContest.bak-<日期>` 留着、放新包、重编原生库，再用包里 `example/job.json` 直接跑一次核对；回滚就把目录改回来（Go 按文件修改时间重读赛季表，不用重启）。
 
+赛季数据自动更新（`server/contest_master.go`）：包里带 `GKMSContest/contest/master_live.py` 时（和 GKMS 网站同一个生成器），服务器启动 2 分钟后、之后每 6 小时看一次公开的主数据镜像 vertesan/gakumasu-diff；镜像有比包里数据新的提交，就只下要用的 YAML（赛季表、官方 AI 表、引擎主数据里变了的表，平时约 0.3 MB），用包里的生成器生成到 `$GKBENCH_DATA/contest/master-live.<代号>`，读回检查通过后 `master-live.current` 指过去；赛季表接口和之后的模拟都用它，新赛季不用等换包。换下的旧数据 2 小时后删。换了更新的包，或包的引擎主数据变了，自动更新的那份就不用了，下次检查再按新包生成。服务器要有 `git`（只取提交和目录，存在 `$GKBENCH_DATA/contest/gakumasu-diff.git`）；`GKBENCH_CONTEST_AUTOUPDATE=off` 关掉。包里没有生成器时什么都不做。现在用的是哪份数据看 `/api/contest/seasons` 的 `master`，舞台一览页也写着；生成失败的原因在服务日志和 `master.message`。
+
 竞技场「从截图导入」（编辑器右上角按钮，也可以把截图拖进编成区或直接粘贴）：识别全部在玩家浏览器里跑，截图不上传，服务器只给三样静态文件。代码在 `web/src/lib/screenshot/`（核心）和 `web/src/components/contest/ScreenshotImport.tsx`（核对面板），点了按钮才动态加载，首屏包里没有。
 
 - **数字识别模型**：`$GKBENCH_DATA/static/models/en_PP-OCRv3_rec_infer.onnx`（PaddleOCR 的英文识别模型，Apache-2.0，取自 `rapidocr_onnxruntime` 1.4.4 包里那份，8,967,018 字节，sha256 `ef7abd8b…b5d9ea`），路由 `/models/*`，缓存 30 天。文件名就是版本：换模型时用新文件名，同时改 `web/src/lib/screenshot/index.ts` 的 `OCR_MODEL_URL`，不要原地覆盖。

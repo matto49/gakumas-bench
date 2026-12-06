@@ -264,12 +264,22 @@ export function ContestStagesPage() {
                 </ul>
               </section>
             ))}
-            <p className="text-[12.5px] text-ink-3">数据版本：{d.package || '未知'}。新赛季要等模拟数据更新后才会出现。</p>
+            <p className="text-[12.5px] text-ink-3">数据版本：{d.package || '未知'}。{masterNote(d.master)}</p>
           </div>
         )}
       </SeasonsGate>
     </div>
   )
+}
+
+/** 新赛季什么时候出现：服务器自动跟公开主数据镜像时这么说，包不支持或关着时照旧要等换包 */
+function masterNote(m?: ContestSeasons['master']) {
+  const auto = m && !['unsupported', 'off'].includes(m.state ?? '')
+  if (!auto) return '新赛季要等模拟数据更新后才会出现。'
+  const when = m.date ? `（${m.date.slice(0, 10)}）` : ''
+  return m.from === 'live'
+    ? `新赛季会自动从公开的主数据镜像更新，现在用的是镜像 ${m.mirror}${when}的数据。`
+    : '新赛季会自动从公开的主数据镜像更新（每 6 小时看一次）。'
 }
 
 export function ContestComparePage() {

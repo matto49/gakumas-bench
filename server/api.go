@@ -32,15 +32,17 @@ type App struct {
 	assists    map[string]*AssistSession // 出牌助手的会话（assist.go）
 	assistPick func() assistCaller       // 测试里换成假的引擎子进程；nil 时用 pool
 
-	contest         ContestConf // 竞技场模拟包（contest.go）
-	contestMu       sync.Mutex
-	contestJobs     map[string]*contestJob
-	contestQueue    []*contestJob
-	contestRunning  *contestJob
-	contestRecent   []contestTiming                                 // 最近跑完的任务的用时（预计时间用，contest.go）
-	contestCmd      func(ctx context.Context, dir string) *exec.Cmd // 测试里换成假的；nil 时跑真的包
-	contestTimeout  time.Duration                                   // 0：120 秒
-	contestQueueMax int                                             // 0：20
+	contest           ContestConf // 竞技场模拟包（contest.go）
+	contestMu         sync.Mutex
+	contestJobs       map[string]*contestJob
+	contestQueue      []*contestJob
+	contestRunning    *contestJob
+	contestRecent     []contestTiming                                 // 最近跑完的任务的用时（预计时间用，contest.go）
+	contestCmd        func(ctx context.Context, dir string) *exec.Cmd // 测试里换成假的；nil 时跑真的包
+	contestTimeout    time.Duration                                   // 0：120 秒
+	contestQueueMax   int                                             // 0：20
+	contestMasterOnce sync.Once                                       // 赛季数据自动更新（contest_master.go）
+	contestMasterM    *contestMaster
 
 	engineInfo any
 	github     githubConf

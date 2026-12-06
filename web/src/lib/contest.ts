@@ -19,7 +19,17 @@ export type ContestStage = {
 }
 export type ContestSeason = { id: string; description: string; stages: ContestStage[] }
 /** max_runs：服务器按模拟包版本给的局数上限（旧服务器没有，按 2000） */
-export type ContestSeasons = { package: string; seasons: ContestSeason[]; max_runs?: number }
+/** 赛季数据从哪来：包里的，或服务器从公开主数据镜像自动更新的（server/contest_master.go） */
+export type ContestMaster = {
+  from: 'package' | 'live'
+  mirror?: string
+  date?: string
+  newest_season?: string
+  /** 上次检查：idle / checking / built / current / package / unsupported / off / failed */
+  state?: string
+  message?: string
+}
+export type ContestSeasons = { package: string; seasons: ContestSeason[]; max_runs?: number; master?: ContestMaster }
 
 /** 得分倍率（千分比），和模拟包 formation.bonus_permils 一样算：ceil10(floor(ceil10(1000 + 曲线(参数)) × (10000 + 支援万分比) / 10000)) */
 export function bonusPermils(curve: ContestStage['curve'], params: [number, number, number], supportPct: number): [number, number, number] | null {
