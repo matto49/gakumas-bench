@@ -309,6 +309,57 @@ func TestContestSimRunningShowsProgress(t *testing.T) {
 	t.Fatal("progress never shown")
 }
 
+// 速度：同一阶段第一行到最后一行；rev479 起的包用行里的 seconds 当钟，更早的包用 at；只有一行时算不出来
+func TestContestSpeed(t *testing.T) {
+	dir := t.TempDir()
+	started := time.Unix(1000, 0)
+	write := func(rows string) {
+		if err := os.WriteFile(filepath.Join(dir, "progress.jsonl"), []byte(rows), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"phase":"load","done":1,"total":1,"at":1001.0}` + "\n" +
+		`{"phase":"games","done":100,"total":2000,"at":1004.0}` + "\n" +
+		`{"phase":"games","done":500,"total":2000,"at":1006.0}` + "\n")
+	sp := contestSpeed(dir, started, time.Unix(1006, 500_000_000))
+	if sp["rate"] != 200.0 || sp["seconds"] != 6.5 || sp["eta"] != 7.0 { // 400 局 / 2 秒；还剩 1500 局 = 7.5 秒，最后一行写下后又过了 0.5 秒
+		t.Fatalf("at-based %v", sp)
+	}
+	// rev480 的一次 10000 局：第一局（含进程池启动）5.37 秒，之后每秒约 600 局；只按 done / seconds 算会是每秒 0 局
+	write(`{"phase":"memory","done":1,"total":10000,"seconds":5.37,"at":1003.9}` + "\n" +
+		`{"phase":"memory","done":2501,"total":10000,"seconds":9.37,"at":1008.0}` + "\n")
+	if sp := contestSpeed(dir, started, time.Unix(1008, 0)); sp["rate"] != 625.0 || sp["eta"] != 12.0 {
+		t.Fatalf("seconds-based %v", sp)
+	}
+	write(`{"phase":"games","done":300,"total":1000,"at":1004.0}` + "\n")
+	if sp := contestSpeed(dir, started, time.Unix(1004, 0)); sp != nil {
+		t.Fatalf("one row without seconds: %v", sp)
+	}
+}
+
+func TestContestSimRunningShowsSpeed(t *testing.T) {
+	now := time.Now().Unix() // 整秒：两行的 at 正好差 2 秒（按 0.1 秒各自取整会差出 1.9 / 2.1）
+	rows := fmt.Sprintf(`{"phase":"games","done":10,"total":100,"at":%d}\n{"phase":"games","done":50,"total":100,"at":%d}\n`, now-2, now)
+	_, h, _ := fakeContest(t, "printf '"+rows+"' > progress.jsonl; sleep 2; "+okWorker)
+	w := postSim(h, simBody(validSim()), "")
+	var rep map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &rep)
+	id := rep["id"].(string)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		var v map[string]any
+		_ = json.Unmarshal(serve(h, "GET", "/api/contest/sims/"+id).Body.Bytes(), &v)
+		if sp, ok := v["speed"].(map[string]any); ok {
+			if sp["rate"] != 20.0 || v["eta"] != sp["eta"] || sp["eta"].(float64) > 2.5 {
+				t.Fatalf("speed %v eta %v", sp, v["eta"])
+			}
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("speed never shown")
+}
+
 func TestContestRecoverMarksLeftoversFailed(t *testing.T) {
 	app, h, data := fakeContest(t, okWorker)
 	dir := filepath.Join(data, "contest", "jobs", "deadbeefdeadbeefdeadbeef")

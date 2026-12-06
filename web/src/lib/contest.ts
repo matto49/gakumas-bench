@@ -227,10 +227,12 @@ export type SimResult = {
   trace?: { seconds: number; games: number; mismatch: unknown[] }
   runs?: number
 }
+/** 服务器上正在跑的任务的速度：每秒几局、开始跑了几秒、还要几秒（server/contest.go contestSpeed） */
+export type SimSpeed = { rate: number; seconds: number; eta: number }
 export type SimProgress = { done?: number; total?: number; phase?: string; partial?: Partial<SimStats> }
 export type SimState =
   | { id: string; state: 'queued'; position: number; eta?: number }
-  | { id: string; state: 'running'; progress?: SimProgress; eta?: number }
+  | { id: string; state: 'running'; progress?: SimProgress; eta?: number; speed?: SimSpeed }
   | { id: string; state: 'done'; result: SimResult }
   | { id: string; state: 'failed' | 'canceled'; error: string }
 
