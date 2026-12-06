@@ -140,6 +140,10 @@ func main() {
 	}
 	app.contestRecover() // 上次没跑完的竞技场模拟标失败，清掉 7 天前的
 	go app.contestGCLoop(context.Background())
+	if app.contest.ok() {
+		setContestLiveDir(filepath.Join(data, "contest")) // 赛季数据自动跟上官方主数据（contest_master.go）
+		go app.contestMasterLoop(context.Background())
+	}
 	log.Printf("引擎 %v", app.engineInfo)
 
 	// 路由在 routes.go（Gin）

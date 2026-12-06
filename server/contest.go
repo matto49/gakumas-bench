@@ -124,9 +124,19 @@ func seasonNumber(id string) int {
 	return n
 }
 
-// loadContestSeasons 读包里的赛季表，只留白名单字段，赛季按编号从新到旧
+// contestDataPaths 赛季表和得分曲线表在哪：有可用的自动更新数据（contest_master.go）时用它的，否则用包里的
+func contestDataPaths(root string) (table, curves, live string, src *contestLiveSource) {
+	if dir, s := contestLive(root); s != nil {
+		return filepath.Join(dir, "contest.json"), filepath.Join(dir, "tables", "ProduceExamBattleScoreConfig.jsonl"), dir, s
+	}
+	return filepath.Join(root, "GKMSContest", "master", "contest.json"),
+		filepath.Join(root, "GakumasCLI", "ro", "master", "tables", "ProduceExamBattleScoreConfig.jsonl"), "", nil
+}
+
+// loadContestSeasons 读赛季表，只留白名单字段，赛季按编号从新到旧
 func loadContestSeasons(root string) (*contestSeasons, error) {
-	b, err := os.ReadFile(filepath.Join(root, "GKMSContest", "master", "contest.json"))
+	tablePath, curvePath, _, live := contestDataPaths(root)
+	b, err := os.ReadFile(tablePath)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +153,7 @@ func loadContestSeasons(root string) (*contestSeasons, error) {
 	if len(raw.PvpRateConfig) == 0 {
 		return nil, errors.New("contest.json 里没有赛季")
 	}
-	curves := loadScoreCurves(filepath.Join(root, "GakumasCLI", "ro", "master", "tables", "ProduceExamBattleScoreConfig.jsonl"))
+	curves := loadScoreCurves(curvePath)
 	out := &contestSeasons{}
 	for _, rs := range raw.PvpRateConfig {
 		cs := contestSeason{ID: rs.ID, Description: rs.Description, Stages: make([]contestStage, 0, len(rs.Stages))}
@@ -164,6 +174,10 @@ func loadContestSeasons(root string) (*contestSeasons, error) {
 		out.Package = strings.TrimSpace(string(p))
 	}
 	out.MaxRuns = contestMaxRuns(out.Package)
+	if live != nil {
+		// 数据版本带上镜像提交：分享的结果按它判断重跑的数据是不是一样
+		out.Package += " · 镜像 " + first(live.Mirror, 8)
+	}
 	return out, nil
 }
 
@@ -176,16 +190,18 @@ var contestSeasonCache struct {
 	val  *contestSeasons
 }
 
-// contestSeasonsKey 拼出这几个文件的大小和修改时间；contest.json 读不到时报错，另两个缺了按空处理（老包没有曲线表）
+// contestSeasonsKey 拼出这几个文件的大小和修改时间；contest.json 读不到时报错，另两个缺了按空处理（老包没有曲线表）。
+// 用着自动更新的数据时读的是它那份，键里也带上它的目录（换了新数据就重读）
 func contestSeasonsKey(root string) (string, error) {
-	st, err := os.Stat(filepath.Join(root, "GKMSContest", "master", "contest.json"))
+	tablePath, curvePath, live, _ := contestDataPaths(root)
+	st, err := os.Stat(tablePath)
 	if err != nil {
 		return "", err
 	}
-	key := fmt.Sprintf("%d:%d", st.Size(), st.ModTime().UnixNano())
+	key := fmt.Sprintf("%s|%d:%d", live, st.Size(), st.ModTime().UnixNano())
 	for _, p := range []string{
 		filepath.Join(root, "PACKAGE"),
-		filepath.Join(root, "GakumasCLI", "ro", "master", "tables", "ProduceExamBattleScoreConfig.jsonl"),
+		curvePath,
 	} {
 		if st, err := os.Stat(p); err == nil {
 			key += fmt.Sprintf("|%d:%d", st.Size(), st.ModTime().UnixNano())
@@ -225,7 +241,11 @@ func (a *App) handleContestSeasons(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, contestUnavailable)
 		return
 	}
-	writeJSONResp(w, 200, v)
+	// master：赛季数据来自包还是自动更新、上次检查的结果（contest_master.go）
+	writeJSONResp(w, 200, struct {
+		*contestSeasons
+		Master map[string]any `json:"master"`
+	}{v, a.contestMasterInfo()})
 }
 
 // ---------------------------------------------------------------- 模拟任务
@@ -389,7 +409,7 @@ func (a *App) defaultContestCmd(ctx context.Context, dir string) *exec.Cmd {
 		filepath.Join(dir, "job.json"), filepath.Join(dir, "result.json"),
 		"--workers", "2", "--progress", filepath.Join(dir, "progress.jsonl"))
 	c.Dir = a.contest.Root
-	c.Env = contestEnv()
+	c.Env = append(contestEnv(), contestLiveEnv(a.contest.Root)...) // 自动更新的赛季数据（contest_master.go）
 	return c
 }
 
