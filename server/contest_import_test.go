@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"gkbench/server/gktools"
@@ -35,7 +36,13 @@ func importApp(t *testing.T) (*App, func(body string) (int, map[string]any), *in
 		t.Fatal(err)
 	}
 	fetches := 0
-	app.gktoolsIDs = gktools.NewStore("", func(string) ([]byte, error) { fetches++; return nil, errors.New("offline") })
+	var mu sync.Mutex // 四个 CSV 是并发取的
+	app.gktoolsIDs = gktools.NewStore("", func(string) ([]byte, error) {
+		mu.Lock()
+		fetches++
+		mu.Unlock()
+		return nil, errors.New("offline")
+	})
 	post := func(body string) (int, map[string]any) {
 		w := doAssist(h, "POST", "/api/contest/import", body, "")
 		var v map[string]any

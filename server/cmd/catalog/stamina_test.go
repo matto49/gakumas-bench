@@ -100,7 +100,7 @@ func TestCustomKind(t *testing.T) {
 			grow("g-change", "PLAY_TRIGGER_CHANGE", ""),
 		},
 	}
-	doc, _ := buildDoc(func(table string) []row { return rows[table] }, texts{}, func(string) string { return "" })
+	doc, _ := buildDoc(func(table string) []row { return rows[table] }, texts{}, func(string) string { return "" }, nil)
 	c := doc["cards"].(map[string]*Card)["p_card-x"]
 	got := []string{}
 	for _, d := range c.Custom.Dirs {
