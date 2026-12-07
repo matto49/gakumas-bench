@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { useCatalog } from '../lib/catalog'
-import { aboutSeconds, applyGktools, cancelSim, defaultLoadout, importGktools, isGktoolsLink, issues, jobOf, packGS1, parseGC1, parseGS1, pushHistory, sanitizeLoadout, seasonLabel, submitSim, useContestSeasons, useSim, type ContestLoadout, type ContestSeasons, type SharedResult, type SimState } from '../lib/contest'
+import { aboutSeconds, applyGktools, cancelSim, defaultLoadout, importGktools, isDefaultParams, isGktoolsLink, issues, jobOf, packGS1, parseGC1, parseGS1, pushHistory, sanitizeLoadout, seasonLabel, submitSim, useContestSeasons, useSim, type ContestLoadout, type ContestSeasons, type SharedResult, type SimState } from '../lib/contest'
 import { int } from '../lib/format'
+import { activeDraft, draftKey, hasContent, putDraft, readDrafts, switchStage, writeDrafts, type Drafts } from '../lib/contestDrafts'
 import { Button } from '@/components/ui/button'
 import { ContestTabs, PlanText, StageBar, StageItems } from '../components/contest/Common'
 import { clampRuns, Editor } from '../components/contest/Editor'
@@ -45,26 +46,27 @@ function readRuns(max: number) {
 /** 两份编成跑出来是不是同一个任务（编成名、主副两行的写法不算） */
 const sameJob = (a: ContestLoadout, b: ContestLoadout) => JSON.stringify(jobOf(a, 0)) === JSON.stringify(jobOf(b, 0))
 
-/** 当前这次模拟（任务 id 和当时的编成），坏数据当没有 */
-function readRun(): { id: string; ran: { lo: ContestLoadout; runs: number }; recorded: boolean } | null {
-  try {
-    const v = JSON.parse(sessionStorage.getItem(RUN) ?? 'null')
+/** 每个舞台最近一次模拟（任务 id、当时的编成和局数、跑完记进历史没有）；存 sessionStorage，跑的时候刷新页面也能接上 */
+type SimRun = { id: string; ran: { lo: ContestLoadout; runs: number }; recorded: boolean }
+function readSimRuns(): Record<string, SimRun> {
+  const one = (v: { id?: unknown; ran?: { lo?: unknown; runs?: unknown }; recorded?: unknown } | null | undefined): SimRun | null => {
     const lo = sanitizeLoadout(v?.ran?.lo)
     if (typeof v?.id !== 'string' || !/^[0-9a-f]{16,64}$/.test(v.id) || !lo) return null
-    return { id: v.id, ran: { lo, runs: typeof v.ran.runs === 'number' ? v.ran.runs : 0 }, recorded: v.recorded === true }
-  } catch {
-    return null
+    return { id: v.id, ran: { lo, runs: typeof v.ran?.runs === 'number' ? v.ran.runs : 0 }, recorded: v.recorded === true }
   }
-}
-
-function readDraft(): ContestLoadout | null {
   try {
-    const d = sanitizeLoadout(JSON.parse(localStorage.getItem(DRAFT) ?? 'null'))
-    // 旧页面打开过就会存一份全 0 的空草稿：没动过的当作没有，用舞台的示例值
-    if (d && !d.idol && !d.items.length && !d.main.length && !d.sub.length && !d.stamina && d.params.every((x) => !x)) return null
-    return d
+    const v = JSON.parse(sessionStorage.getItem(RUN) ?? 'null')
+    if (!v || typeof v !== 'object') return {}
+    // 旧格式只有一次模拟：放到它那个舞台
+    if ('id' in v) { const r = one(v); return r ? { [draftKey(r.ran.lo.season, r.ran.lo.stage)]: r } : {} }
+    const out: Record<string, SimRun> = {}
+    for (const x of Object.values(v as Record<string, unknown>)) {
+      const r = one(x as Parameters<typeof one>[0])
+      if (r) out[draftKey(r.ran.lo.season, r.ran.lo.stage)] = r
+    }
+    return out
   } catch {
-    return null
+    return {}
   }
 }
 
@@ -84,11 +86,29 @@ export function ContestPage() {
 function Simulator({ seasons }: { seasons: ContestSeasons }) {
   const cat = useCatalog()
   const [params, setParams] = useSearchParams()
-  const [lo, setLo] = useState<ContestLoadout>(() => readDraft() ?? defaultLoadout(seasons.seasons[0]?.id ?? '', 0, seasons.seasons[0]?.stages[0]))
+  // 每个舞台一份编成（12-07 用户：三个舞台各自独立，切舞台不带走编成）；没配过的舞台用这个舞台的示例数值
+  const stageOf = (season: string, stage: number) => seasons.seasons.find((s) => s.id === season)?.stages[stage]
+  const blank = (season: string, stage: number) => defaultLoadout(season, stage, stageOf(season, stage))
+  const [drafts, setDrafts] = useState<Drafts>(() => {
+    let raw: string | null = null
+    try { raw = localStorage.getItem(DRAFT) } catch { /* 读不了当没存过 */ }
+    // 旧页面打开过就会存一份全 0 的空草稿：当作没有，用舞台的示例值
+    const clean = (x: unknown) => {
+      const d = sanitizeLoadout(x)
+      return d && !hasContent(d) && !d.stamina && d.params.every((v) => !v) ? null : d
+    }
+    return readDrafts(raw, clean, seasons.seasons[0]?.id ?? '')
+  })
+  const lo = activeDraft(drafts, blank)
+  const key = draftKey(lo.season, lo.stage)
+  const setLo = (l: ContestLoadout) => setDrafts((d) => putDraft(d, l))
+  const draftsRef = useRef(drafts)
+  draftsRef.current = drafts
   const maxRuns = seasons.max_runs ?? 2000
   const [runs, setRunsState] = useState(() => readRuns(maxRuns))
   // 别人分享的结果（?r=GS1…）：编成带入，分享者的数字先摆着，按同样局数重跑就是同一组种子
-  const [shared, setShared] = useState<SharedResult | null>(null)
+  const [sharedAt, setShared] = useState<{ key: string; x: SharedResult } | null>(null)
+  const shared = sharedAt?.key === key ? sharedAt.x : null
   // 从 gktools 链接导入时没带上 / 要看一下的地方（显示在编成上面）
   const [linkNotes, setLinkNotes] = useState<string[] | null>(null)
   const loRef = useRef(lo)
@@ -100,7 +120,7 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
 
   // 赛季不在列表里（换了数据包）时退回最新赛季
   useEffect(() => {
-    if (!seasons.seasons.some((s) => s.id === lo.season)) setLo((l) => ({ ...l, season: seasons.seasons[0]?.id ?? '', stage: 0 }))
+    if (!seasons.seasons.some((s) => s.id === lo.season)) setDrafts((d) => switchStage(d, seasons.seasons[0]?.id ?? '', 0))
   }, [seasons, lo.season])
   // 分享链接或比较页「载入」：?c=<GC1>
   useEffect(() => {
@@ -118,7 +138,7 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
     if (!code) return
     setParams({}, { replace: true })
     parseGS1(code).then(
-      (x) => { setLo(x.l); setRunsState(clampRuns(x.runs, maxRuns)); setShared(x) },
+      (x) => { setLo(x.l); setRunsState(clampRuns(x.runs, maxRuns)); setShared({ key: draftKey(x.l.season, x.l.stage), x }) },
       (e: Error) => toast.error('链接里的结果读不出来', { description: e.message }),
     )
   }, [params, setParams, maxRuns])
@@ -129,12 +149,12 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
     setParams({}, { replace: true })
     importGktools(qs).then(
       (x) => {
-        const before = loRef.current
-        setLo(applyGktools(before, x))
+        const before = draftsRef.current
+        setLo(applyGktools(loRef.current, x))
         setLinkNotes(x.notes.length ? x.notes : null)
         toast.success('编成已从 gktools 链接填好', {
           description: x.notes.length ? `有 ${x.notes.length} 处没带上或要看一下，写在编成上面` : undefined,
-          action: { label: '撤销', onClick: () => { setLo(before); setLinkNotes(null) } },
+          action: { label: '撤销', onClick: () => { setDrafts(before); setLinkNotes(null) } },
         })
       },
       (e: Error) => toast.error('gktools 的链接导入不了', { description: e.message }),
@@ -145,34 +165,40 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
     const sid = params.get('season')
     if (!sid || !seasons.seasons.some((s) => s.id === sid)) return
     const st = Math.max(0, Math.min(2, Number(params.get('stage')) || 0))
-    setLo((l) => ({ ...l, season: sid, stage: st }))
+    setDrafts((d) => switchStage(d, sid, st))
     setParams({}, { replace: true })
   }, [params, seasons, setParams])
   useEffect(() => {
-    try { localStorage.setItem(DRAFT, JSON.stringify(lo)) } catch { /* 存不了就算了 */ }
-  }, [lo])
+    // 没动过的空编成（没选东西、数值还是示例值）不存
+    const keep = (l: ContestLoadout) => hasContent(l) || !isDefaultParams(l, stageOf(l.season, l.stage)) || l.support !== 0 || l.name !== ''
+    try { localStorage.setItem(DRAFT, writeDrafts(drafts, keep)) } catch { /* 存不了就算了 */ }
+  }, [drafts]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const season = seasons.seasons.find((s) => s.id === lo.season)
   const stage = season?.stages[lo.stage]
   const problems = issues(lo, stage, cat?.idols[lo.idol]?.plan)
-  // 当前这次模拟存在 sessionStorage：跑的时候刷新页面也能接上
-  const [simId, setSimId] = useState<string | null>(() => readRun()?.id ?? null)
-  const [ranWith, setRanWith] = useState<{ lo: ContestLoadout; runs: number } | null>(() => readRun()?.ran ?? null)
-  const [submitErr, setSubmitErr] = useState<string | null>(null)
+  // 每个舞台各自最近一次模拟：右边显示当前舞台的
+  const [simRuns, setSimRuns] = useState<Record<string, SimRun>>(readSimRuns)
+  useEffect(() => {
+    try { sessionStorage.setItem(RUN, JSON.stringify(simRuns)) } catch { /* 存不了就算了 */ }
+  }, [simRuns])
+  const cur = simRuns[key]
+  const simId = cur?.id ?? null
+  const ranWith = cur?.ran ?? null
+  const [submitErrAt, setSubmitErr] = useState<{ key: string; msg: string } | null>(null)
+  const submitErr = submitErrAt?.key === key ? submitErrAt.msg : null
   const sim = useSim(simId)
   const st = sim.data
   const busy = !!simId && (!st || st.state === 'queued' || st.state === 'running')
-  const recorded = useRef<string | null>(readRun()?.recorded ? readRun()!.id : null)
   const resultRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (st?.state === 'done' && ranWith && recorded.current !== st.id) {
-      recorded.current = st.id
-      void pushHistory(ranWith.lo, ranWith.runs, st.result.stats)
-      try { sessionStorage.setItem(RUN, JSON.stringify({ id: st.id, ran: ranWith, recorded: true })) } catch { /* 存不了就算了 */ }
+    if (st?.state === 'done' && cur && cur.id === st.id && !cur.recorded) {
+      void pushHistory(cur.ran.lo, cur.ran.runs, st.result.stats)
+      setSimRuns((m) => ({ ...m, [key]: { ...cur, recorded: true } }))
       // 窄屏上结果在编成下面：跑完滚过去
       if (window.innerWidth < 1024) resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
-  }, [st, ranWith])
+  }, [st, cur, key])
   const stale = st?.state === 'done' && !!ranWith && !sameJob(ranWith.lo, lo)
 
   const run = async (n: number = runs) => {
@@ -180,18 +206,18 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
     setShared(null)
     try {
       const r = await submitSim(lo, n)
-      setRanWith({ lo, runs: n })
-      setSimId(r.id)
-      try { sessionStorage.setItem(RUN, JSON.stringify({ id: r.id, ran: { lo, runs: n } })) } catch { /* 存不了就算了 */ }
+      setSimRuns((m) => ({ ...m, [key]: { id: r.id, ran: { lo, runs: n }, recorded: false } }))
     } catch (e) {
-      setSubmitErr((e as Error).message)
+      setSubmitErr({ key, msg: (e as Error).message })
     }
   }
 
   // 宽屏左边编成、右边结果；窄屏上下排
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
-      <Editor seasons={seasons} value={lo} onChange={setLo} runs={runs} setRuns={setRuns} onRun={run} problems={problems} busy={busy} stale={stale}
+      <Editor seasons={seasons} value={lo} onChange={setLo}
+        book={{ drafts, blank, stage: (s, i) => setDrafts((d) => switchStage(d, s, i)), restore: setDrafts, ran: (s, i) => !!simRuns[draftKey(s, i)] }}
+        runs={runs} setRuns={setRuns} onRun={run} problems={problems} busy={busy} stale={stale}
         linkNotes={linkNotes} onLinkNotes={setLinkNotes} />
       <div ref={resultRef} className="min-w-0 scroll-mt-20">
         {submitErr && <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">{submitErr}</p>}

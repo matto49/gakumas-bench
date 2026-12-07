@@ -9,6 +9,7 @@ import {
   srcOf, stagePlan, useEstimate, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type IssueField, type Quad,
 } from '../../lib/contest'
 import { cardRules, CARD_GROUPS, idolChar, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom as withCustom, signatures } from '../../lib/contestCards'
+import { draftKey, hasContent, moveDraft, type Drafts } from '../../lib/contestDrafts'
 import { useApi } from '../../lib/hooks'
 import { aggregate, type UsageData } from '../../lib/usage'
 import { Button } from '@/components/ui/button'
@@ -52,10 +53,14 @@ function capacity(cat: Catalog | null, cards: DeckCard[], sigCards: Set<string>)
 const charOf = (name: string) => name.split('】')[1]?.trim() || name
 
 /** 竞技场编成：舞台 → 偶像卡 → 数值 → P 道具 → 主 / 副回忆技能卡 → 局数和操作 */
-export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problems, busy, stale, linkNotes, onLinkNotes }: {
+export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, problems, busy, stale, linkNotes, onLinkNotes }: {
   seasons: ContestSeasons
   value: ContestLoadout
+  /** 写一份编成：按它自己的赛季和舞台存，并切到那个舞台 */
   onChange: (l: ContestLoadout) => void
+  /** 每个舞台各一份编成（12-07 用户）：drafts 全部草稿；blank 没配过的舞台的空编成；stage 切舞台（编成不动）；
+   *  restore 整份换回去（撤销用）；ran 这个舞台有没有模拟结果 */
+  book: { drafts: Drafts; blank: (season: string, stage: number) => ContestLoadout; stage: (season: string, stage: number) => void; restore: (d: Drafts) => void; ran: (season: string, stage: number) => boolean }
   runs: number
   setRuns: (n: number) => void
   /** 局数随按下时的手填值一起给 */
@@ -147,12 +152,18 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
     return next
   }
 
-  /** 选偶像卡：换掉上一张的固有 P 道具和固有技能卡，放进这张的；舞台的计划不合时切到这个赛季第一个合的舞台 */
+  const draftOf = (seasonId: string, i: number) => book.drafts.drafts[draftKey(seasonId, i)] ?? book.blank(seasonId, i)
+
+  /** 选偶像卡：换掉上一张的固有 P 道具和固有技能卡，放进这张的。
+   *  舞台的计划不合时放进这个赛季第一个合的舞台的那份编成、切过去；现在这个舞台的编成不动 */
   const pickIdol = (id: string) => {
-    const prev = cat?.idols[l.idol], next = cat?.idols[id]
+    const next = cat?.idols[id]
+    const to = season && !planFits(season.stages[l.stage], next?.plan) ? firstFittingStage(season, next?.plan) : null
+    const base = to !== null ? draftOf(season.id, to) : l
+    const prev = cat?.idols[base.idol]
     const prevSig = [prev?.item, prev?.item_up].filter(Boolean)
-    const wasUp = !!prev?.item_up && l.items.includes(prev.item_up)
-    let items = l.items.filter((x) => !prevSig.includes(x))
+    const wasUp = !!prev?.item_up && base.items.includes(prev.item_up)
+    let items = base.items.filter((x) => !prevSig.includes(x))
     const own = wasUp && next?.item_up ? next.item_up : next?.item
     const dropped: string[] = []
     if (own) {
@@ -161,13 +172,13 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
       items = all.slice(0, 4)
     }
     // 上一张偶像卡的专属卡（两张固有、启明星）都拿掉
-    const prevOwn = (cid: string) => cid === prev?.card || cid === prev?.card2 || (!!l.idol && cat?.cards[cid]?.own === l.idol)
+    const prevOwn = (cid: string) => cid === prev?.card || cid === prev?.card2 || (!!base.idol && cat?.cards[cid]?.own === base.idol)
     // 换了角色：上一个角色的专属卡（别的偶像卡的固有卡等）也拿掉，竞技场的回忆都是同一个角色
-    const nextRules = cardRules(cat, id, next?.plan ?? stagePlan(stage))
-    const otherChar = (cid: string) => idolChar(l.idol) !== idolChar(id) && !!cat?.cards[cid]?.own && !nextRules.cardOk(cid)
+    const nextRules = cardRules(cat, id, next?.plan ?? stagePlan(season?.stages[base.stage]))
+    const otherChar = (cid: string) => idolChar(base.idol) !== idolChar(id) && !!cat?.cards[cid]?.own && !nextRules.cardOk(cid)
     const drop = (xs: DeckCard[]) => xs.filter((c) => !prevOwn(c.id) && !otherChar(c.id))
-    let main = drop(l.main)
-    let sub = drop(l.sub)
+    let main = drop(base.main)
+    let sub = drop(base.sub)
     if (next?.card && !main.some((c) => c.id === next.card) && !sub.some((c) => c.id === next.card)) {
       const sig = { id: next.card, up: 0, cz: [] }
       if (main.length < 6) main = [sig, ...main]
@@ -175,16 +186,21 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
       else { main = [sig, ...main].slice(0, 6); dropped.push('主回忆最后一张技能卡') }
     }
     if (dropped.length) toast.message('放不下，换掉了一些', { description: `为了放进固有 P 道具 / 技能卡，去掉了${dropped.join('、')}` })
-    let out: ContestLoadout = { ...l, idol: id, items, main, sub }
-    if (season && !planFits(season.stages[l.stage], next?.plan)) {
-      const f = firstFittingStage(season, next?.plan)
-      if (f !== null) {
-        out = moveTo(season.id, f, out)
-        toast.message(`换到了舞台 ${f + 1}`, { description: `这张偶像卡是${planName(next?.plan)}，舞台 ${l.stage + 1} 上不了` })
-      }
-    }
-    onChange(out)
+    onChange({ ...base, idol: id, items, main, sub })
+    if (to !== null) toast.message(`换到了舞台 ${to + 1}`, { description: `这张偶像卡是${planName(next?.plan)}，舞台 ${l.stage + 1} 上不了；舞台 ${l.stage + 1} 的编成还留着` })
   }
+
+  /** 这份编成整个挪到同赛季的另一个舞台（偶像卡上不了现在的舞台时）：原舞台清空，目标舞台原来有编成的话可以撤销 */
+  const moveHere = (to: number) => {
+    const before = book.drafts
+    const had = hasContent(draftOf(season.id, to))
+    book.restore(moveDraftOf(before, moveTo(season.id, to)))
+    toast.message(`编成挪到了舞台 ${to + 1}`, {
+      description: had ? `舞台 ${to + 1} 原来的编成被替换了` : undefined,
+      action: { label: '撤销', onClick: () => book.restore(before) },
+    })
+  }
+  const moveDraftOf = (d: Drafts, moved: ContestLoadout) => moveDraft(d, draftKey(l.season, l.stage), moved)
 
   const items = useMemo((): PickItem[] => {
     if (!cat || !pick) return []
@@ -247,11 +263,11 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
   }
 
   const clear = () => {
-    const before = l
+    const before = book.drafts
     setShotNote(null)
     onLinkNotes(null)
     onChange(defaultLoadout(l.season, l.stage, stage))
-    toast('编成已清空', { action: { label: '撤销', onClick: () => onChange(before) } })
+    toast(`舞台 ${l.stage + 1} 的编成已清空`, { action: { label: '撤销', onClick: () => book.restore(before) } })
   }
   const copyCode = async () => {
     await navigator.clipboard.writeText(await packGC1(l))
@@ -272,22 +288,22 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
   const guess = isDefaultParams(l, stage)
 
   const fillFromLink = (next: ContestLoadout, notes: string[]) => {
-    const before = l
+    const before = book.drafts
     onChange({ ...next, main: next.main.map(normalizeCard), sub: next.sub.map(normalizeCard) })
     onLinkNotes(notes.length ? notes : null)
     toast.success('编成已从 gktools 链接填好', {
       description: notes.length ? `有 ${notes.length} 处没带上或要看一下，写在编成上面` : undefined,
-      action: { label: '撤销', onClick: () => { onChange(before); onLinkNotes(null) } },
+      action: { label: '撤销', onClick: () => { book.restore(before); onLinkNotes(null) } },
     })
   }
 
   const fillFromShot = (next: ContestLoadout, n: ShotNotice) => {
-    const before = l
+    const before = book.drafts
     onChange({ ...next, main: next.main.map(normalizeCard), sub: next.sub.map(normalizeCard) })
     setShotNote(n)
     toast.success('编成已从截图填好', {
       description: '这些是从截图读的，模拟前看一下',
-      action: { label: '撤销', onClick: () => { onChange(before); setShotNote(null) } },
+      action: { label: '撤销', onClick: () => { book.restore(before); setShotNote(null) } },
     })
   }
 
@@ -339,15 +355,15 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
       {/* 1. 舞台 */}
       <Block title="舞台" problem={bad('stage')}>
         <div className="mb-2.5 max-w-xs">
-          <Select label="赛季" value={season?.id ?? ''} onChange={(v) => {
-            const s = seasons.seasons.find((x) => x.id === v)
-            onChange(moveTo(v, (idol && firstFittingStage(s, idol.plan)) ?? 0))
-          }}
+          <Select label="赛季" value={season?.id ?? ''} onChange={(v) => book.stage(v, l.stage)}
             options={seasons.seasons.map((s, i) => ({ value: s.id, label: seasonLabel(s), hint: i === 0 ? '最新' : '卡牌效果按现在的版本' }))} />
         </div>
         <div className="grid gap-2 sm:grid-cols-3">
-          {season?.stages.map((st, i) => (
-            <button key={i} type="button" aria-pressed={l.stage === i} onClick={() => onChange(moveTo(season.id, i))}
+          {season?.stages.map((st, i) => {
+            const d = book.drafts.drafts[draftKey(season.id, i)]
+            const dIdol = d?.idol ? cat?.idols[d.idol] : undefined
+            return (
+            <button key={i} type="button" aria-pressed={l.stage === i} onClick={() => book.stage(season.id, i)}
               className={cx('min-h-[44px] cursor-pointer rounded-xl border p-3 text-left transition-colors',
                 l.stage === i ? 'border-brand bg-brand-tint' : 'border-line hover:border-line-strong')}>
               <span className="flex items-baseline justify-between gap-2">
@@ -356,9 +372,20 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
               </span>
               <StageBar stage={st} className="mt-2" />
               <span className="mt-2 flex items-center gap-1.5 text-[11.5px] text-ink-3">舞台道具 <StageItems ids={st.produceItemIds} /></span>
+              {/* 这个舞台存着的编成：每个舞台各一份，切过去就是它 */}
+              <span className="mt-2 flex min-h-[28px] items-center gap-1.5 border-t border-line pt-2 text-[12px]">
+                {d?.idol ? <IdolThumb id={d.idol} size={24} /> : null}
+                <span className={cx('min-w-0 truncate', d && hasContent(d) ? 'text-ink-2' : 'text-ink-3')}>
+                  {dIdol ? charOf(dIdol.name) : d && hasContent(d) ? '还没选偶像卡' : '还没配'}
+                  {d && hasContent(d) && <span className="num text-ink-3"> · {d.main.length + d.sub.length} 张卡</span>}
+                </span>
+                {book.ran(season.id, i) && <span className="ml-auto shrink-0 text-[11px] text-ink-3">有结果</span>}
+              </span>
             </button>
-          ))}
+            )
+          })}
         </div>
+        <p className="mt-1.5 text-[12px] text-ink-3">三个舞台各存各的编成，切舞台不会带过去；右边的结果也是各舞台自己的</p>
       </Block>
 
       {/* 2. 偶像卡 */}
@@ -374,7 +401,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
             </span>
           </button>
           {fitIdx !== null && (
-            <Button variant="outline" className="h-[44px]" onClick={() => onChange(moveTo(season.id, fitIdx))}>换到舞台 {fitIdx + 1}</Button>
+            <Button variant="outline" className="h-[44px]" onClick={() => moveHere(fitIdx)}>挪到舞台 {fitIdx + 1}</Button>
           )}
           {idol?.item && idol.item_up && (
             <div role="group" aria-label="固有 P 道具" title="固有 P 道具在才能开花第 2 阶段（二花）换成升级版；特训只影响固有技能卡" className="inline-flex items-center gap-0.5 rounded-full bg-surface-2 p-1 text-[12.5px]">
@@ -491,6 +518,16 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
         pinned={pick === 'main' || pick === 'sub' ? {
           after: CARD_GROUPS.own.label, label: '最近选过', ids: history,
           onRemove: (id) => setHistory((h) => removeHistory(h, id)), onClear: () => setHistory(() => []),
+        } : undefined}
+        selected={pick === 'main' || pick === 'sub' ? {
+          label: `${pick === 'sub' ? '副' : '主'}回忆已选`, max: 6, onRemove: (i) => set({ [pick]: l[pick].filter((_, j) => j !== i) } as Partial<ContestLoadout>),
+          xs: l[pick].map((c) => {
+            const d = cat?.cards[c.id]
+            return { id: c.id, name: (d?.up[String(c.up)]?.name ?? d?.name ?? c.id) + (c.cz.some(([, n]) => n > 0) ? '（定制）' : ''), img: d?.asset ? spriteUrl(d.asset) : undefined, alt: altTitle(alt, 'cards', c.id) }
+          }),
+        } : pick === 'item' ? {
+          label: 'P 道具已选', max: 4, onRemove: (i) => set({ items: l.items.filter((_, j) => j !== i) }),
+          xs: l.items.map((id) => ({ id, name: cat?.items[id]?.name ?? id, img: cat?.items[id]?.asset ? spriteUrl(cat.items[id].asset!) : undefined })),
         } : undefined}
         sections={pick === 'main' || pick === 'sub' ? Object.values(CARD_GROUPS).map((x) => ({ label: x.label, folded: x.folded })) : undefined}
         footer={pick === 'idol' && stagePlan(stage) ? (

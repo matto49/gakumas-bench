@@ -20,7 +20,7 @@ function rank(x: PickItem, t: string) {
  *  搜索框里按回车加排第一的那个，multi 时清空搜索框接着输下一个。
  *  wide：弹窗更宽、图标更大（竞技场选技能卡 / P 道具）。sections：不搜索、看「全部」时按这几组分段显示（顺序照给的），
  *  folded 的组默认收起、点了展开；搜索时照样搜得到（12-06 群友反馈：基础卡这些干扰项放最后、默认折叠） */
-export function Picker({ open, title, items, onPick, onClose, multi, note, wide, sections, footer, pinned }: {
+export function Picker({ open, title, items, onPick, onClose, multi, note, wide, sections, footer, pinned, selected }: {
   open: boolean; title: string; items: PickItem[]; onPick: (id: string) => void; onClose: () => void; multi?: boolean; note?: string
   wide?: boolean; sections?: { label: string; folded?: boolean }[]
   /** 列表下面的一块（比如「显示其他计划的偶像」开关） */
@@ -28,6 +28,8 @@ export function Picker({ open, title, items, onPick, onClose, multi, note, wide,
   /** 分段显示时插在 after 这一组下面的一组（比如「最近选过」）：ids 按给的顺序，只列 items 里有的；每张可以删、整组可以清空。
    *  after 这一组不在时放最前 */
   pinned?: { after: string; label: string; ids: string[]; onRemove: (id: string) => void; onClear: () => void }
+  /** 已经选上的（比如这一组回忆里现在的技能卡）：列在搜索框下面，每个可以删；同一张可以出现两次，按位置删 */
+  selected?: { label: string; xs: PickItem[]; max: number; onRemove: (i: number) => void }
 }) {
   const [q, setQ] = useState('')
   const [group, setGroup] = useState<string | null>(null)
@@ -97,7 +99,7 @@ export function Picker({ open, title, items, onPick, onClose, multi, note, wide,
             ))}
           </div>
         )}
-        {added.length > 0 && <p className="text-[12.5px] text-brand-ink">已加 {added.length} 个</p>}
+        {selected ? <Selected {...selected} /> : added.length > 0 && <p className="text-[12.5px] text-brand-ink">已加 {added.length} 个</p>}
         <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
           {segmented ? (
             <div className="space-y-4">
@@ -163,5 +165,30 @@ function Grid({ xs, wide, added, take, onRemove }: { xs: PickItem[]; wide?: bool
         </div>
       ))}
     </div>
+  )
+}
+
+/** 弹窗里「已选」一行：小图标 + 名字 + 删除（12-07 用户：选卡弹窗里也能看到、删掉已选的） */
+function Selected({ label, xs, max, onRemove }: { label: string; xs: PickItem[]; max: number; onRemove: (i: number) => void }) {
+  return (
+    <section aria-label={label} className="shrink-0 rounded-xl bg-surface-2 px-2.5 py-2">
+      <h4 className="mb-1.5 text-[12.5px] font-bold text-ink-2">{label} <span className="num font-normal text-ink-3">{xs.length} / {max}</span></h4>
+      {xs.length === 0 ? <p className="text-[12px] text-ink-3">还没选，点下面的加</p> : (
+        <ul className="flex flex-wrap gap-1.5">
+          {xs.map((x, i) => (
+            <li key={`${x.id}-${i}`} title={[x.name, x.alt].filter(Boolean).join('\n')}
+              className="flex min-h-[40px] max-w-[13em] items-center gap-1.5 rounded-lg border border-line bg-surface py-1 pr-0.5 pl-1">
+              {x.img ? <img src={x.img} alt="" width={30} height={30} className="size-[30px] shrink-0 rounded bg-surface-3 object-cover" />
+                : <span className="size-[30px] shrink-0 rounded bg-surface-3" />}
+              <span className="min-w-0 truncate text-[12.5px] font-semibold text-ink">{x.name || x.id}</span>
+              <button type="button" aria-label={`去掉 ${x.name}`} title="去掉" onClick={() => onRemove(i)}
+                className="grid size-[32px] shrink-0 cursor-pointer place-items-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-ink">
+                <X size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
