@@ -18,6 +18,10 @@ func pluginApp(t *testing.T) (*App, func(method, path, body, user string) *httpt
 		if body != "" && strings.HasPrefix(body, "{") {
 			r.Header.Set("Content-Type", "application/json")
 		}
+		if strings.HasPrefix(body, "--") { // multipart：第一行是 --<boundary>
+			b := strings.TrimPrefix(strings.SplitN(body, "\r\n", 2)[0], "--")
+			r.Header.Set("Content-Type", "multipart/form-data; boundary="+b)
+		}
 		if user != "" {
 			if toks[user] == "" {
 				toks[user], _ = app.store.issueToken(user, "cli", "", 0)
@@ -69,4 +73,9 @@ func TestCreatePluginOwnerAndIDRules(t *testing.T) {
 	if len(mine.Plugins) != 1 || mine.Plugins[0].ID != "my-plugin" {
 		t.Fatalf("我的插件只该有自己的：%+v", mine.Plugins)
 	}
+}
+
+// doMultipart：multipart 请求体交给 do（do 按 -- 开头认出来、带上 boundary）
+func doMultipart(do func(string, string, string, string) *httptest.ResponseRecorder, path, user, _ string, body []byte) *httptest.ResponseRecorder {
+	return do("POST", path, string(body), user)
 }
