@@ -3,6 +3,8 @@ import { ArrowDownUp, Download, Share2 } from 'lucide-react'
 import { cardName, spriteUrl, useCatalog } from '../../lib/catalog'
 import { compact, int } from '../../lib/format'
 import { splitCardId, type SimPlay, type SimResult } from '../../lib/contest'
+import { leftOut } from '../../lib/contestCards'
+import type { DeckCard } from '../../lib/assist'
 import { niceTicks, useWidth } from '../Charts'
 import { AttrChip, cx, SectionTitle } from '../ui'
 
@@ -17,12 +19,14 @@ function ticksCover(max: number, n: number) {
   return t
 }
 
-export function Result({ r, runs, stale, onShare }: { r: SimResult; runs: number; stale?: boolean; onShare?: () => void }) {
+export function Result({ r, runs, stale, onShare, deck }: { r: SimResult; runs: number; stale?: boolean; onShare?: () => void
+  /** 跑这次模拟时的编成：不可重复的卡撞了时页面提交前拿掉的那几张，也列在「没进卡组」里 */
+  deck?: { main: DeckCard[]; sub: DeckCard[] } }) {
   return (
     <section className="space-y-6">
       {stale && <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900">这份结果是改编成之前算的；点「重新模拟」看现在的编成</p>}
       <Stats r={r} runs={runs} onShare={onShare} />
-      <LeftOut r={r} />
+      <LeftOut r={r} deck={deck} />
       <div className="grid gap-6">
         <div className="min-w-0">
           <SectionTitle>分数分布</SectionTitle>
@@ -89,16 +93,21 @@ function downloadScores(r: SimResult) {
 }
 
 /** 没进卡组的卡和原因（新版模拟包才报：替换前后的卡同时放了、不可重复的卡放了两张） */
-function LeftOut({ r }: { r: SimResult }) {
+function LeftOut({ r, deck }: { r: SimResult; deck?: { main: DeckCard[]; sub: DeckCard[] } }) {
   const cat = useCatalog()
-  const xs = r.player.left_out ?? []
+  const pre = deck ? [...leftOut(cat, deck)].map(([slot, why]) => {
+    const [g, i] = slot.split(':') as ['main' | 'sub', string]
+    const c = deck[g][Number(i)]
+    return { id: c.id, upgrade_count: c.up, text: `${g === 'main' ? '主' : '副'}回忆的这张，${why}` }
+  }) : []
+  const xs = [...pre, ...(r.player.left_out ?? []).map((x) => ({ ...x, text: x.why === 'duplicate' ? '不可重复的卡，编成里还有一张' : '它的替换卡也在编成里，按游戏规则只留替换后的' }))]
   if (!xs.length) return null
   return (
     <div className="rounded-xl border border-line bg-surface-2 px-4 py-3 text-[13px] text-ink-2">
       <p className="font-semibold text-ink">这些卡没进卡组</p>
       <ul className="mt-1 space-y-0.5">
         {xs.map((x, i) => (
-          <li key={i}>{cardName(cat, x.id, x.upgrade_count)}：{x.why === 'duplicate' ? '不可重复的卡，主回忆里已经有一张' : '它的替换卡也在编成里，按游戏规则只留替换后的'}</li>
+          <li key={i}>{cardName(cat, x.id, x.upgrade_count)}：{x.text}</li>
         ))}
       </ul>
     </div>

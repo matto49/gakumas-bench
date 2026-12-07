@@ -464,7 +464,7 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
             <AddBtn icon={<ListPlus size={15} />} onClick={() => setBatch(true)}>按名字一次加好几张（中文、日文都行）</AddBtn>
           </div>
         )}
-        <p className="mt-2 text-[12px] text-ink-3">电脑上拖动卡片互换位置，手机上点卡片选「换位置」；卡的顺序不影响模拟。不可重复的卡一份回忆只能放一张；主、副回忆都放了的话只有主回忆那张进卡组，副回忆那张会标「不进卡组」</p>
+        <p className="mt-2 text-[12px] text-ink-3">电脑上拖动卡片互换位置，手机上点卡片选「换位置」；卡的顺序不影响模拟。不可重复的卡一份回忆只能放一张；主、副回忆都放了的话按游戏规则只算一张（强化多的优先，再看定制，一样就算主回忆的），另一张标「不进卡组」</p>
       </div>
 
       {/* 6. 局数和操作 */}

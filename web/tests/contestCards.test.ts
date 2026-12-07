@@ -2,7 +2,7 @@
 // 跑法：cd web && pnpm test（node --test，Node 22 自带去类型）
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addItem, blockAdd, cardRules, fitBatch, leftOut, CARD_GROUPS, HISTORY_MAX, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom, setUp, swapCards } from '../src/lib/contestCards.ts'
+import { addItem, blockAdd, cardRules, fitBatch, forSim, leftOut, CARD_GROUPS, HISTORY_MAX, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom, setUp, swapCards } from '../src/lib/contestCards.ts'
 
 const card = (name: string, extra: Record<string, unknown> = {}) => ({ name, rarity: 'SSR', plan: 'PLAN1', category: 'ACTIVE_SKILL', up: { '0': { name, text: '' }, '1': { name: name + '+', text: '' } }, ...extra })
 
@@ -144,14 +144,31 @@ test('不可重复的卡：这份回忆里已经有了就不能再加；另一�
   assert.equal(blockAdd(null, [dc('nd')], 'nd'), null, '没有目录时不拦')
 })
 
-test('不进卡组的格子：先主后副、从左到右，不可重复的只收第一张；被丢的那张强化更高时提示对调', () => {
-  const m = leftOut(ndCat, { main: [dc('nd'), dc('rep'), dc('nd')], sub: [dc('nd', 1), dc('rep')] })
-  assert.deepEqual([...m.keys()].sort(), ['main:2', 'sub:0'])
-  assert.match(m.get('main:2')!, /这份回忆里已经有/)
-  assert.match(m.get('sub:0')!, /主回忆里已经有/)
-  assert.match(m.get('sub:0')!, /对调/)
-  assert.doesNotMatch(leftOut(ndCat, { main: [dc('nd', 1)], sub: [dc('nd')] }).get('sub:0')!, /对调/)
+test('不进卡组：不可重复的卡留强化最多的，一样就留定制最多的，再一样留主回忆那张（偶像之路实测，GKMS tower_formation _kept_copies）', () => {
+  // 主回忆 +0、副回忆 +1：留副回忆那张
+  let m = leftOut(ndCat, { main: [dc('nd')], sub: [dc('nd', 1)] })
+  assert.deepEqual([...m.keys()], ['main:0'])
+  assert.match(m.get('main:0')!, /副回忆/)
+  // 强化一样、副回忆定制过：留副回忆那张
+  m = leftOut(ndCat, { main: [dc('nd', 1)], sub: [{ id: 'nd', up: 1, cz: [['x', 1]] }] })
+  assert.deepEqual([...m.keys()], ['main:0'])
+  // 完全一样：留主回忆那张
+  m = leftOut(ndCat, { main: [dc('nd')], sub: [dc('nd')] })
+  assert.deepEqual([...m.keys()], ['sub:0'])
+  assert.match(m.get('sub:0')!, /主回忆/)
+  // 同一份回忆里两张（导入 / 拖动造成的）：同样只留一张
+  m = leftOut(ndCat, { main: [dc('nd'), dc('rep'), dc('nd')], sub: [] })
+  assert.deepEqual([...m.keys()], ['main:2'])
+  // 可重复的卡都进
   assert.equal(leftOut(ndCat, { main: [dc('rep')], sub: [dc('rep')] }).size, 0)
+})
+
+test('交给模拟的编成：不进卡组的那几张拿掉（模拟包只会留第一张，页面先按游戏规则挑好）', () => {
+  const d = forSim(ndCat, { main: [dc('nd'), dc('rep')], sub: [dc('nd', 1), dc('rep')] })
+  assert.deepEqual(d.main.map((c) => c.id), ['rep'])
+  assert.deepEqual(d.sub.map((c) => [c.id, c.up]), [['nd', 1], ['rep', 0]])
+  const same = { main: [dc('rep')], sub: [] as ReturnType<typeof dc>[] }
+  assert.equal(forSim(ndCat, same), same, '没冲突时原样返回')
 })
 
 test('按名字批量加：会撞上不可重复的卡不加，报出来', () => {

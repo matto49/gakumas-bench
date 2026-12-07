@@ -170,20 +170,39 @@ export function blockAdd(cat: Catalog | null, xs: DeckCard[], id: string): strin
   return isNoDup(cat, id) && xs.some((c) => c.id === id) ? '这份回忆里已经有了（不可重复）' : null
 }
 
-/** 不进卡组的格子（"main:2" → 原因）：照模拟包 build_player，先主回忆后副回忆、从左到右，不可重复的卡只收第一张 */
+/** 不进卡组的格子（"main:2" → 原因）。不可重复的卡在主 / 副回忆里出现不止一张时，游戏只留一张：
+ *  强化次数最多的，一样就定制次数最多的，再一样就排在前面的（主回忆在前，从左到右）。
+ *  GKMS 偶像之路实测（GakumasCLI/scenario/tower_formation.py _kept_copies，rev188）；竞技场模拟包 formation.py 还是只留第一张，
+ *  所以交给模拟前用 forSim 先挑好（12-07 用户：强化的覆盖没强化的，一样取主回忆） */
 export function leftOut(cat: Catalog | null, deck: { main: DeckCard[]; sub: DeckCard[] }): Map<string, string> {
   const out = new Map<string, string>()
-  const seen = new Map<string, { g: 'main' | 'sub'; up: number }>()
+  const rank = (c: DeckCard) => [c.up, c.cz.reduce((n, [, x]) => n + x, 0)]
+  const better = (a: DeckCard, b: DeckCard) => { const [x, y] = [rank(a), rank(b)]; return x[0] !== y[0] ? x[0] > y[0] : x[1] > y[1] }
+  const best = new Map<string, { g: 'main' | 'sub'; i: number; c: DeckCard }>()
+  const slots: { g: 'main' | 'sub'; i: number; c: DeckCard }[] = []
   for (const g of ['main', 'sub'] as const) {
     deck[g].forEach((c, i) => {
       if (!isNoDup(cat, c.id, c.up)) return
-      const kept = seen.get(c.id)
-      if (!kept) { seen.set(c.id, { g, up: c.up }); return }
-      out.set(`${g}:${i}`, kept.g === g ? '这份回忆里已经有一张，不可重复的卡一份回忆只能放一张'
-        : `主回忆里已经有一张，不可重复的卡只算主回忆那张${c.up > kept.up ? '（主回忆那张强化更低，可以对调）' : ''}`)
+      slots.push({ g, i, c })
+      const b = best.get(c.id)
+      if (!b || better(c, b.c)) best.set(c.id, { g, i, c })
     })
   }
+  const name = (g: 'main' | 'sub') => (g === 'main' ? '主回忆' : '副回忆')
+  for (const s of slots) {
+    const b = best.get(s.c.id)!
+    if (b.g === s.g && b.i === s.i) continue
+    const why = rank(b.c)[0] > rank(s.c)[0] ? '强化更多' : rank(b.c)[1] > rank(s.c)[1] ? '定制更多' : '排在前面'
+    out.set(`${s.g}:${s.i}`, `${b.g === s.g ? '这份回忆里' : name(b.g)}还有一张（${why}），不可重复的卡只算那张`)
+  }
   return out
+}
+
+/** 交给模拟的编成：不进卡组的那几张拿掉（模拟包只留第一张，不看强化，所以页面先按游戏规则挑好）；没有冲突原样返回 */
+export function forSim<T extends { main: DeckCard[]; sub: DeckCard[] }>(cat: Catalog | null, l: T): T {
+  const drop = leftOut(cat, l)
+  if (!drop.size) return l
+  return { ...l, main: l.main.filter((_, i) => !drop.has(`main:${i}`)), sub: l.sub.filter((_, i) => !drop.has(`sub:${i}`)) }
 }
 
 /** 按名字批量加：一张张往主 / 副回忆放，会和这份回忆已有的（含这次先放进去的）撞上不可重复的就不放，记进 skipped */

@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-react'
 import { useCatalog } from '../lib/catalog'
 import { aboutSeconds, applyGktools, cancelSim, defaultLoadout, importGktools, isDefaultParams, isGktoolsLink, issues, jobOf, packGS1, parseGC1, parseGS1, pushHistory, sanitizeLoadout, seasonLabel, submitSim, useContestSeasons, useSim, type ContestLoadout, type ContestSeasons, type SharedResult, type SimState } from '../lib/contest'
 import { int } from '../lib/format'
+import { forSim } from '../lib/contestCards'
 import { activeDraft, draftKey, hasContent, putDraft, readDrafts, switchStage, writeDrafts, type Drafts } from '../lib/contestDrafts'
 import { Button } from '@/components/ui/button'
 import { ContestTabs, PlanText, StageBar, StageItems } from '../components/contest/Common'
@@ -205,7 +206,8 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
     setSubmitErr(null)
     setShared(null)
     try {
-      const r = await submitSim(lo, n)
+      // 不可重复的卡撞了：按游戏规则（强化 → 定制 → 主回忆在前）挑好再交给模拟包（它只留第一张）
+      const r = await submitSim(forSim(cat, lo), n)
       setSimRuns((m) => ({ ...m, [key]: { id: r.id, ran: { lo, runs: n }, recorded: false } }))
     } catch (e) {
       setSubmitErr({ key, msg: (e as Error).message })
@@ -224,7 +226,7 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
         {sim.error && <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">取不到模拟进度：{(sim.error as Error).message}</p>}
         {shared && <SharedBanner x={shared} pkg={seasons.package} canRun={problems.length === 0 && !busy} onRun={() => void run(clampRuns(shared.runs, maxRuns))} />}
         {st && <RunStatus st={st} onCancel={() => simId && void cancelSim(simId).then(() => sim.refetch())} />}
-        {st?.state === 'done' && <Result r={st.result} runs={ranWith?.runs ?? st.result.stats.n} stale={stale}
+        {st?.state === 'done' && <Result r={st.result} runs={ranWith?.runs ?? st.result.stats.n} stale={stale} deck={ranWith?.lo}
           onShare={ranWith && !stale ? async () => {
             const code = await packGS1({ l: ranWith.lo, runs: ranWith.runs, pkg: seasons.package, stats: st.result.stats })
             await navigator.clipboard.writeText(`${location.origin}/contest?r=${code}`)
