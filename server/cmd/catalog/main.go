@@ -271,6 +271,15 @@ type CardLevel struct {
 	Stamina      *int   `json:"stamina,omitempty"`
 	ForceStamina *int   `json:"force_stamina,omitempty"`
 	Eval         *int   `json:"ev,omitempty"` // 主数据 ProduceCard.evaluation（这一档的评价值；竞技场页 ×3 当容量显示）
+	// NoDup：不可重复（主数据 ProduceCard.noDeckDuplication，按每档的行）。竞技场一份回忆里只能有一张，主副回忆都有时只有主回忆那张进卡组
+	NoDup bool `json:"nodup,omitempty"`
+}
+
+// cardLevel：主数据 ProduceCard 的一行（一档强化）→ 目录里的一档
+func cardLevel(r row) CardLevel {
+	nd, _ := r["noDeckDuplication"].(bool)
+	return CardLevel{Name: str(r, "name"), Text: describe(r), Stamina: optInt(r, "stamina"), ForceStamina: optInt(r, "forceStamina"),
+		Eval: optInt(r, "evaluation"), NoDup: nd}
 }
 
 func optInt(r row, k string) *int {
@@ -543,8 +552,7 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string, suppo
 		if c.Asset == "" {
 			c.Asset = sprite(str(r, "assetId"))
 		}
-		c.Up[u] = CardLevel{Name: str(r, "name"), Text: describe(r), Stamina: optInt(r, "stamina"), ForceStamina: optInt(r, "forceStamina"),
-			Eval: optInt(r, "evaluation")}
+		c.Up[u] = cardLevel(r)
 		if u == 0 {
 			switch {
 			case str(r, "originIdolCardId") != "":

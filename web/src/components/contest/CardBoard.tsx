@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { ArrowLeftRight, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import { cardName, spriteUrl, useCatalog } from '../../lib/catalog'
 import type { DeckCard } from '../../lib/assist'
-import { setUp, swapCards, type Slot } from '../../lib/contestCards'
+import { leftOut, setUp, swapCards, type Slot } from '../../lib/contestCards'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { cx } from '../ui'
@@ -31,6 +31,8 @@ export function CardBoard({ deck, onChange, onAdd, onCustom, altName, hints, pro
   const [swapFrom, setSwapFrom] = useState<Slot | null>(null)
   const [over, setOver] = useState<string | null>(null)
   const key = (s: Slot) => `${s.g}-${s.i}`
+  // 不可重复的卡撞了：不进卡组的那几格变灰、标出来（和模拟包一样先主后副、从左到右只收第一张）
+  const dropped = useMemo(() => leftOut(cat, deck), [cat, deck])
 
   const move = (from: Slot, to: Slot) => {
     const next = swapCards(deck, from, to)
@@ -65,6 +67,7 @@ export function CardBoard({ deck, onChange, onAdd, onCustom, altName, hints, pro
               const meta = c ? cat?.cards[c.id] : undefined
               const cz = c ? c.cz.reduce((n, [, x]) => n + x, 0) : 0
               const target = swapFrom && !(swapFrom.g === g && swapFrom.i === i)
+              const out = dropped.get(`${g}:${i}`)
               return (
                 <button key={k} type="button" role="listitem"
                   draggable={!!c}
@@ -79,14 +82,15 @@ export function CardBoard({ deck, onChange, onAdd, onCustom, altName, hints, pro
                   }}
                   onDragEnd={() => setOver(null)}
                   onClick={() => tap(s)}
-                  title={c ? [cardName(cat, c.id, c.up), altName(c.id), '点一下：强化、定制、换位置、删掉；电脑上也可以直接拖到别的格子'].filter(Boolean).join('\n') : `给${label(g)}加技能卡`}
-                  aria-label={c ? `${cardName(cat, c.id, c.up)}${cz ? `，定制 ${cz} 次` : ''}` : `${label(g)}第 ${i + 1} 格，空，点一下加卡`}
+                  title={c ? [cardName(cat, c.id, c.up), altName(c.id), out && `不进卡组：${out}`, '点一下：强化、定制、换位置、删掉；电脑上也可以直接拖到别的格子'].filter(Boolean).join('\n') : `给${label(g)}加技能卡`}
+                  aria-label={c ? `${cardName(cat, c.id, c.up)}${cz ? `，定制 ${cz} 次` : ''}${out ? `，不进卡组：${out}` : ''}` : `${label(g)}第 ${i + 1} 格，空，点一下加卡`}
                   className={cx('group flex min-w-0 cursor-pointer flex-col items-stretch gap-1 rounded-xl p-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand',
                     over === k && 'ring-2 ring-brand', target && 'ring-1 ring-brand/60 ring-dashed')}>
                   {c ? (
                     <>
                       <span className="relative block aspect-square overflow-hidden rounded-lg bg-surface-3 shadow-[inset_0_0_0_1px_var(--color-line)] transition-transform duration-150 group-hover:-translate-y-0.5">
-                        {meta?.asset && <img src={spriteUrl(meta.asset)} alt="" loading="lazy" draggable={false} className="size-full object-cover" />}
+                        {meta?.asset && <img src={spriteUrl(meta.asset)} alt="" loading="lazy" draggable={false} className={cx('size-full object-cover', out && 'opacity-35 grayscale')} />}
+                        {out && <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 bg-red-600/90 py-0.5 text-center text-[10.5px] leading-tight font-bold text-white">不进卡组</span>}
                         {c.up > 0 && <span className="absolute top-0.5 right-0.5 rounded-[4px] bg-brand-deep px-1 text-[11px] leading-[16px] font-bold text-white">+</span>}
                         {cz > 0 && <span className="absolute bottom-0.5 left-0.5 rounded-[4px] bg-surface/90 px-1 text-[10.5px] leading-[15px] font-semibold text-brand-ink">定制 {cz}</span>}
                       </span>

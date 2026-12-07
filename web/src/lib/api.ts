@@ -231,7 +231,7 @@ export type Job = { job: string; run: string; status: 'queued' | 'running' | 'do
 /** 卡的定制（カスタマイズ）：每张卡有自己的几个方向，每个方向 1～3 档（pp 是这一档花的 P 点，text 是到这一档为止的效果），一张卡总共能定制 max 次 */
 export type CardCustom = { max: number; dirs: { id: string; levels: { pp: number; text: string }[] }[] }
 /** own：专属（偶像卡 id，或 "char:" + 角色 id）；src "support"：支援卡带来的卡；ev：评价值（每档） */
-export type CatalogCard = { name: string; rarity: string; plan: string; category: string; asset?: string; up: Record<string, { name: string; text: string; stamina?: number; force_stamina?: number; ev?: number }>; custom?: CardCustom; unlock?: number; own?: string; src?: string }
+export type CatalogCard = { name: string; rarity: string; plan: string; category: string; asset?: string; up: Record<string, { name: string; text: string; stamina?: number; force_stamina?: number; ev?: number; /** 不可重复（主数据 noDeckDuplication） */ nodup?: boolean }>; custom?: CardCustom; unlock?: number; own?: string; src?: string }
 /** unlock：解锁 P 等级（技能卡、饮料才有；没有 = 不靠等级解锁）；scen：回忆能力属于哪些剧本（FIRST_STAR 初、NEXT_IDOL_AUDITION、HATSUBOSHI_IDOL_FESTIVAL，主数据没标的没有） */
 export type CatalogThing = { name: string; rarity?: string; plan?: string; text?: string; asset?: string; unlock?: number; scen?: string[] }
 /** 特训 / 才能开花的一个阶段：这一阶段新加的量（p 三维、g 成长率千分比、st 体力），card / card2 固有技能卡强化，item 固有 P 道具换成 item_up，

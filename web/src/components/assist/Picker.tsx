@@ -5,7 +5,9 @@ import { Input } from '@/components/ui/input'
 import { cx } from '../ui'
 
 /** 一个可选的东西：图标、名字、一行说明。group：弹窗上方按它分组筛选（有两组以上才出现）；alt：另一种语言的名字（也能搜） */
-export type PickItem = { id: string; name: string; sub?: string; img?: string; text?: string; group?: string; alt?: string }
+export type PickItem = { id: string; name: string; sub?: string; img?: string; text?: string; group?: string; alt?: string
+  /** 现在不能选的原因（比如这份回忆里已经有这张不可重复的卡）：格子变灰、点不了，回车也跳过 */
+  disabled?: string }
 
 /** 搜索时名字对得上的排前面：名字一样 → 名字开头 → 名字里有 → 只是效果或编号里有 */
 function rank(x: PickItem, t: string) {
@@ -52,14 +54,14 @@ export function Picker({ open, title, items, onPick, onClose, multi, note, wide,
   const segs = useMemo(() => !segmented || !sections ? [] : sections
     .map((sec) => ({ ...sec, xs: items.filter((x) => x.group === sec.label), open: !sec.folded || unfolded.includes(sec.label) }))
     .filter((sec) => sec.xs.length > 0), [segmented, sections, items, unfolded])
-  const first = segmented ? segs.find((sec) => sec.open)?.xs[0] : shown[0]
+  const first = segmented ? segs.find((sec) => sec.open && sec.xs.some((x) => !x.disabled))?.xs.find((x) => !x.disabled) : shown.find((x) => !x.disabled)
   const pinnedXs = useMemo(() => {
     if (!pinned) return []
     const by = new Map(items.map((x) => [x.id, x]))
     return pinned.ids.map((id) => by.get(id)).filter((x): x is PickItem => !!x)
   }, [pinned, items])
   const reset = () => { setQ(''); setGroup(null); setAdded([]); setUnfolded([]) }
-  const take = (id: string) => { onPick(id); setAdded((a) => [...a, id]); if (!multi) { onClose(); reset() } }
+  const take = (id: string) => { if (items.find((x) => x.id === id)?.disabled) return; onPick(id); setAdded((a) => [...a, id]); if (!multi) { onClose(); reset() } }
   const pinnedBlock = segmented && pinned && pinnedXs.length > 0 && (
     <section key="__pinned" aria-label={pinned.label}>
       <h4 className="sticky top-0 z-10 mb-1.5 flex items-center gap-2 bg-surface py-1 text-[12.5px] font-bold text-ink-2">
@@ -142,15 +144,17 @@ function Grid({ xs, wide, added, take, onRemove }: { xs: PickItem[]; wide?: bool
     <div className={cx('grid gap-2', wide ? 'grid-cols-[repeat(auto-fill,minmax(230px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(170px,1fr))]')}>
       {xs.map((x) => (
         <div key={x.id} className="relative">
-        <button type="button" title={[x.name, x.alt, x.text].filter(Boolean).join('\n')}
-          onClick={() => take(x.id)}
-          className={cx('flex h-full min-h-[44px] w-full cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface p-1.5 text-left transition-colors duration-150 hover:border-brand hover:bg-brand-tint',
-            wide && 'items-start gap-2.5 p-2', added.includes(x.id) && 'border-brand')}>
+        <button type="button" title={[x.name, x.alt, x.disabled, x.text].filter(Boolean).join('\n')}
+          onClick={() => take(x.id)} disabled={!!x.disabled} aria-disabled={!!x.disabled || undefined}
+          className={cx('flex h-full min-h-[44px] w-full items-center gap-2 rounded-lg border border-line bg-surface p-1.5 text-left transition-colors duration-150',
+            x.disabled ? 'cursor-not-allowed bg-surface-2 opacity-55' : 'cursor-pointer hover:border-brand hover:bg-brand-tint',
+            wide && 'items-start gap-2.5 p-2', added.includes(x.id) && !x.disabled && 'border-brand')}>
           {x.img ? <img src={x.img} alt="" width={wide ? 64 : 36} height={wide ? 64 : 36} loading="lazy" className={cx('shrink-0 rounded-md bg-surface-3 object-cover', wide ? 'size-16' : 'size-9')} />
             : <span className={cx('shrink-0 rounded-md bg-surface-3', wide ? 'size-16' : 'size-9')} />}
           <span className="min-w-0">
             <span className={cx('block truncate font-semibold text-ink', wide ? 'text-[13.5px]' : 'text-[12.5px]')}>{x.name || x.id}</span>
             {x.alt && x.alt !== x.name && <span className="block truncate text-[11px] text-ink-3">{x.alt}</span>}
+            {x.disabled && <span className="block text-[11px] font-semibold text-red-700">{x.disabled}</span>}
             {wide && x.sub && <span className="block truncate text-[11px] text-ink-3">{x.sub}</span>}
             {x.text ? <span className={cx('text-[11px] leading-snug text-ink-3', wide ? 'line-clamp-3' : 'line-clamp-2')}>{x.text.replace(/\n/g, ' ')}</span>
               : !wide && x.sub && <span className="block truncate text-[11px] text-ink-3">{x.sub}</span>}

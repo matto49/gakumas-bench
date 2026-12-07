@@ -18,3 +18,12 @@ func TestSupportItemsMarkedFromSupportsJSON(t *testing.T) {
 		t.Fatalf("支援卡数据里出现的道具标 support：%d %+v", n, items)
 	}
 }
+
+// 12-07 用户：竞技场一份回忆里不可重复的卡只能有一张；目录每档强化标 nodup（主数据 ProduceCard.noDeckDuplication，模拟包也按每档的行判）
+func TestCardLevelNoDupFromMaster(t *testing.T) {
+	on := cardLevel(row{"name": "随心悸动", "noDeckDuplication": true})
+	off := cardLevel(row{"name": "普通卡", "noDeckDuplication": false})
+	if !on.NoDup || off.NoDup {
+		t.Fatalf("nodup 应按 noDeckDuplication：%+v %+v", on, off)
+	}
+}

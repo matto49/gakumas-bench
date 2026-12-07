@@ -128,6 +128,7 @@
         -cards <素材>/skill_cards,<补的卡面目录> -drinks <素材>/drinks -supports $GKBENCH_DATA/static/supports.json -out $GKBENCH_DATA/static
     # -supports：给支援卡发的 P 道具标 src=support（P 道具另有 exam = 考试里有效果，取主数据 isExamEffect）；竞技场选道具只列偶像卡自带的
     # 和 exam + support 的。所以先生成 supports.json（下面「支援卡目录」）再生成卡牌目录；不给 -supports 时竞技场不按这两项筛。
+    # 技能卡每档带 nodup（主数据 noDeckDuplication，不可重复）：竞技场一份回忆里不让重复放、主副都放时标「不进卡组」；旧目录没有这一项时页面当可重复。
     # 新卡没图时：从游戏资源导出（digital-hiro-research/gkmas-assets/tools/export_card_icons.py <资源名>…），
     # 把导出目录加进 -cards；已有的小图不会重做。
     # 回忆能力的图标（memicon-*，游戏里的彩色方底 + 效果图案合成）：gkmas-assets/tools/export_memory_icons.py，

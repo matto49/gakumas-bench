@@ -8,7 +8,7 @@ import {
   aboutSeconds, applyGktools, bonusPermils, defaultLoadout, defaultParams, firstFittingStage, importGktools, isDefaultParams, isGktoolsLink, packGC1, parseGC1, planFits, saveLoadout, seasonLabel,
   srcOf, stagePlan, useEstimate, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type IssueField, type Quad,
 } from '../../lib/contest'
-import { addItem, cardRules, CARD_GROUPS, ITEM_GROUPS, idolChar, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom as withCustom, signatures } from '../../lib/contestCards'
+import { addItem, blockAdd, cardRules, fitBatch, CARD_GROUPS, ITEM_GROUPS, idolChar, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom as withCustom, signatures } from '../../lib/contestCards'
 import { draftKey, hasContent, moveDraft, type Drafts } from '../../lib/contestDrafts'
 import { useApi } from '../../lib/hooks'
 import { aggregate, type UsageData } from '../../lib/usage'
@@ -239,16 +239,17 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
         return {
           id, name: c.name, alt: altName('cards', id), group: CARD_GROUPS[rules.cardGroup(id)].label,
           sub: [c.rarity, c.plan && planName(c.plan), c.src === 'support' ? '支援卡' : ''].filter(Boolean).join(' · '), text: c.up['0']?.text, img: c.asset ? spriteUrl(c.asset) : undefined,
+          disabled: blockAdd(cat, l[pick], id) ?? undefined,
         }
       })
-  }, [cat, alt, pick, stage, season, rules, terms, itemShare, otherPlans])
+  }, [cat, alt, pick, stage, season, rules, terms, itemShare, otherPlans, l.main, l.sub])
 
   const onPick = (id: string) => {
     if (pick === 'idol') { pickIdol(id); setPick(null); return }
     if (pick === 'item') { set({ items: addItem(l.items, id, idol) }); return }
     if (pick === 'main' || pick === 'sub') {
       const xs = l[pick]
-      if (xs.length < 6) {
+      if (xs.length < 6 && !blockAdd(cat, xs, id)) {
         set({ [pick]: [...xs, { id, up: 0, cz: [] }] } as Partial<ContestLoadout>)
         setHistory((h) => pushHistory(h, id))
       }
@@ -463,7 +464,7 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
             <AddBtn icon={<ListPlus size={15} />} onClick={() => setBatch(true)}>按名字一次加好几张（中文、日文都行）</AddBtn>
           </div>
         )}
-        <p className="mt-2 text-[12px] text-ink-3">电脑上拖动卡片互换位置，手机上点卡片选「换位置」；卡的顺序不影响模拟；同一张不可重复的卡只算主回忆那张</p>
+        <p className="mt-2 text-[12px] text-ink-3">电脑上拖动卡片互换位置，手机上点卡片选「换位置」；卡的顺序不影响模拟。不可重复的卡一份回忆只能放一张；主、副回忆都放了的话只有主回忆那张进卡组，副回忆那张会标「不进卡组」</p>
       </div>
 
       {/* 6. 局数和操作 */}
@@ -542,7 +543,13 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
             : pick === 'item' ? '竞技场只带主回忆的 P 道具（副回忆不带），所以只列这张偶像卡的固有道具（二花前、二花后选一个，加另一个会换掉）和支援卡发的、考试里有效果的道具；舞台道具自动带上，不用加。按 H.I.F 排行榜回忆里带的比例排；搜索框里按回车加排第一的' : undefined} />
       <BatchAddDialog open={batch} onClose={() => setBatch(false)} allowed={allowedCards} cat={cat} alt={alt}
         free={{ main: 6 - l.main.length, sub: 6 - l.sub.length }}
-        onAdd={(main, sub) => { set({ main: [...l.main, ...main], sub: [...l.sub, ...sub] }); setHistory((h) => [...main, ...sub].reduce((acc, c) => pushHistory(acc, c.id), h)) }} />
+        onAdd={(main0, sub0) => {
+          // 不可重复的卡：撞上这份回忆里已有的就不加（12-07 用户：一份回忆不能重复选）
+          const { main, sub, skipped } = fitBatch(cat, l, main0, sub0)
+          set({ main: [...l.main, ...main], sub: [...l.sub, ...sub] })
+          setHistory((h) => [...main, ...sub].reduce((acc, c) => pushHistory(acc, c.id), h))
+          if (skipped.length) toast.message(`有 ${skipped.length} 张没加`, { description: `不可重复的卡一份回忆只能放一张：${[...new Set(skipped)].map((id) => cat?.cards[id]?.name ?? id).join('、')}` })
+        }} />
       {custom && l[custom.group][custom.i] && (
         <CustomizeDialog card={l[custom.group][custom.i]} onClose={() => setCustom(null)}
           onChange={(c) => set({ [custom.group]: l[custom.group].map((x, j) => (j === custom.i ? withCustom(c, c.cz) : x)) } as Partial<ContestLoadout>)} />

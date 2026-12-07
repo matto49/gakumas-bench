@@ -156,3 +156,46 @@ export function addItem(items: string[], id: string, idol: { item?: string; item
   }
   return items.length < ITEM_MAX ? [...items, id] : items
 }
+
+// ---------------------------------------------------------------- 不可重复的卡（12-07 用户：一份回忆里不能重复选）
+/** 这张卡这一档是不是不可重复（目录 up[档].nodup，主数据 ProduceCard.noDeckDuplication；旧目录没有这一项当可重复） */
+export function isNoDup(cat: Catalog | null, id: string, up = 0) {
+  const lv = cat?.cards[id]?.up
+  return !!(lv?.[String(up)]?.nodup ?? lv?.['0']?.nodup)
+}
+
+/** 往一份回忆里加这张卡（未强化）：不可重复、这份回忆里已经有了就不行，回原因；能加回 null。
+ *  一次培育里不可重复的卡只能拿到一张，所以一份回忆里不会有两张 */
+export function blockAdd(cat: Catalog | null, xs: DeckCard[], id: string): string | null {
+  return isNoDup(cat, id) && xs.some((c) => c.id === id) ? '这份回忆里已经有了（不可重复）' : null
+}
+
+/** 不进卡组的格子（"main:2" → 原因）：照模拟包 build_player，先主回忆后副回忆、从左到右，不可重复的卡只收第一张 */
+export function leftOut(cat: Catalog | null, deck: { main: DeckCard[]; sub: DeckCard[] }): Map<string, string> {
+  const out = new Map<string, string>()
+  const seen = new Map<string, { g: 'main' | 'sub'; up: number }>()
+  for (const g of ['main', 'sub'] as const) {
+    deck[g].forEach((c, i) => {
+      if (!isNoDup(cat, c.id, c.up)) return
+      const kept = seen.get(c.id)
+      if (!kept) { seen.set(c.id, { g, up: c.up }); return }
+      out.set(`${g}:${i}`, kept.g === g ? '这份回忆里已经有一张，不可重复的卡一份回忆只能放一张'
+        : `主回忆里已经有一张，不可重复的卡只算主回忆那张${c.up > kept.up ? '（主回忆那张强化更低，可以对调）' : ''}`)
+    })
+  }
+  return out
+}
+
+/** 按名字批量加：一张张往主 / 副回忆放，会和这份回忆已有的（含这次先放进去的）撞上不可重复的就不放，记进 skipped */
+export function fitBatch(cat: Catalog | null, deck: { main: DeckCard[]; sub: DeckCard[] }, main: DeckCard[], sub: DeckCard[]) {
+  const skipped: string[] = []
+  const take = (have: DeckCard[], xs: DeckCard[]) => {
+    const out: DeckCard[] = []
+    for (const c of xs) {
+      if (blockAdd(cat, [...have, ...out], c.id)) skipped.push(c.id)
+      else out.push(c)
+    }
+    return out
+  }
+  return { main: take(deck.main, main), sub: take(deck.sub, sub), skipped }
+}

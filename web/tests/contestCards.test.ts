@@ -2,7 +2,7 @@
 // 跑法：cd web && pnpm test（node --test，Node 22 自带去类型）
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addItem, cardRules, CARD_GROUPS, HISTORY_MAX, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom, setUp, swapCards } from '../src/lib/contestCards.ts'
+import { addItem, blockAdd, cardRules, fitBatch, leftOut, CARD_GROUPS, HISTORY_MAX, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom, setUp, swapCards } from '../src/lib/contestCards.ts'
 
 const card = (name: string, extra: Record<string, unknown> = {}) => ({ name, rarity: 'SSR', plan: 'PLAN1', category: 'ACTIVE_SKILL', up: { '0': { name, text: '' }, '1': { name: name + '+', text: '' } }, ...extra })
 
@@ -125,4 +125,38 @@ test('加 P 道具：固有道具二花前 / 二花后只能有一个，加另�
   assert.deepEqual(addItem(['a', 'b', 'c', 'd'], 'e', idol), ['a', 'b', 'c', 'd'])
   assert.deepEqual(addItem(['a', 'b', 'c', 'amao-item'], 'amao-item+', idol), ['a', 'b', 'c', 'amao-item+'], '满了也能换版本')
   assert.deepEqual(addItem(['a'], 'b', undefined), ['a', 'b'])
+})
+
+// 不可重复（目录每档的 nodup，主数据 noDeckDuplication）：一份回忆里只能有一张；主副都有时只有主回忆那张进卡组（模拟包 build_player）
+const ndCat = {
+  cards: {
+    nd: { name: '随心悸动', up: { '0': { name: '随心悸动', text: '', nodup: true }, '1': { name: '随心悸动+', text: '', nodup: true } } },
+    rep: { name: '可重复', up: { '0': { name: '可重复', text: '' } } },
+  },
+  idols: {}, items: {},
+} as unknown as Parameters<typeof blockAdd>[0]
+const dc = (id: string, up = 0) => ({ id, up, cz: [] as [string, number][] })
+
+test('不可重复的卡：这份回忆里已经有了就不能再加；另一份回忆、可重复的卡都能加', () => {
+  assert.match(blockAdd(ndCat, [dc('nd')], 'nd') ?? '', /不可重复/)
+  assert.equal(blockAdd(ndCat, [dc('rep')], 'nd'), null)
+  assert.equal(blockAdd(ndCat, [dc('rep')], 'rep'), null)
+  assert.equal(blockAdd(null, [dc('nd')], 'nd'), null, '没有目录时不拦')
+})
+
+test('不进卡组的格子：先主后副、从左到右，不可重复的只收第一张；被丢的那张强化更高时提示对调', () => {
+  const m = leftOut(ndCat, { main: [dc('nd'), dc('rep'), dc('nd')], sub: [dc('nd', 1), dc('rep')] })
+  assert.deepEqual([...m.keys()].sort(), ['main:2', 'sub:0'])
+  assert.match(m.get('main:2')!, /这份回忆里已经有/)
+  assert.match(m.get('sub:0')!, /主回忆里已经有/)
+  assert.match(m.get('sub:0')!, /对调/)
+  assert.doesNotMatch(leftOut(ndCat, { main: [dc('nd', 1)], sub: [dc('nd')] }).get('sub:0')!, /对调/)
+  assert.equal(leftOut(ndCat, { main: [dc('rep')], sub: [dc('rep')] }).size, 0)
+})
+
+test('按名字批量加：会撞上不可重复的卡不加，报出来', () => {
+  const r = fitBatch(ndCat, { main: [dc('nd')], sub: [] }, [dc('nd'), dc('rep')], [dc('nd'), dc('nd')])
+  assert.deepEqual(r.main.map((c) => c.id), ['rep'])
+  assert.deepEqual(r.sub.map((c) => c.id), ['nd'])
+  assert.deepEqual(r.skipped, ['nd', 'nd'])
 })
