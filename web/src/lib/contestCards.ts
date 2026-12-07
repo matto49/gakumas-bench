@@ -21,14 +21,13 @@ export function signatures(cat: Catalog | null) {
   return { cards, items, chars, cardChar }
 }
 
-/** 选卡弹窗里的分组，按这个顺序排（12-06 群友反馈：支援卡的卡放前面；这个角色其他偶像卡的专属卡放培育卡后面；
- *  基础卡 / 睡意 / 老师 / 传说这些干扰项放最后、默认折叠） */
-export type CardGroup = 'own' | 'support' | 'base' | 'sameChar' | 'extra'
+/** 选卡弹窗里的分组，按这个顺序排（12-06 群友反馈：支援卡的卡放前面；基础卡 / 睡意 / 老师 / 传说这些干扰项放最后、默认折叠）。
+ *  12-07 用户定：这张偶像卡的和这个角色其他偶像卡的专属卡并成一组「这个角色的偶像卡」放最前，组内这张自己的在前 */
+export type CardGroup = 'own' | 'support' | 'base' | 'extra'
 export const CARD_GROUPS: Record<CardGroup, { order: number; label: string; folded?: boolean }> = {
-  own: { order: 0, label: '这张偶像卡的' },
+  own: { order: 0, label: '这个角色的偶像卡' },
   support: { order: 1, label: '支援卡的卡' },
   base: { order: 2, label: '培育卡' },
-  sameChar: { order: 3, label: '这个角色的其他偶像卡' },
   extra: { order: 4, label: '基础卡 · 睡意 · 老师 · 传说', folded: true },
 }
 
@@ -80,11 +79,12 @@ export function cardRules(cat: Catalog | null, idolId: string, plan: string | nu
     if (extra(id)) return 'extra'
     const c = cat?.cards[id]
     if (c?.src === 'support') return 'support'
-    if (ownerChar(id)) return 'sameChar'
+    if (ownerChar(id)) return 'own'   // 这个角色其他偶像卡的专属卡，和这张偶像卡的在同一组（排在后面）
     return 'base'
   }
   const cardOrder = (a: string, b: string) =>
-    CARD_GROUPS[cardGroup(a)].order - CARD_GROUPS[cardGroup(b)].order || rarityRank(cat?.cards[a]?.rarity) - rarityRank(cat?.cards[b]?.rarity)
+    CARD_GROUPS[cardGroup(a)].order - CARD_GROUPS[cardGroup(b)].order || Number(ownCard(b)) - Number(ownCard(a)) ||
+    rarityRank(cat?.cards[a]?.rarity) - rarityRank(cat?.cards[b]?.rarity)
   return { plan, cardOk, itemOk, ownCard, ownItem, cardGroup, cardOrder }
 }
 

@@ -49,14 +49,15 @@ test('专属卡只认这个角色的：别的角色的不能选（竞技场的�
   assert.ok(r.cardOk('teacher'), '老师（没有偶像卡的角色）的卡谁都能选，收在干扰项里')
 })
 
-test('顺序：这张偶像卡的 → 支援卡的卡 → 培育卡 → 这个角色的其他偶像卡 → 基础卡 / 睡意 / 老师 / 传说', () => {
+test('顺序：这个角色的偶像卡（这张自己的在前，再是同角色其他偶像卡的）→ 支援卡的卡 → 培育卡 → 基础卡 / 睡意 / 老师 / 传说', () => {
   const r = cardRules(cat, 'i_card-amao-3-001', 'PLAN1')
   const ids = Object.keys((cat as { cards: object }).cards).filter(r.cardOk).sort(r.cardOrder)
   const groups = ids.map(r.cardGroup)
-  assert.deepEqual([...new Set(groups)], ['own', 'support', 'base', 'sameChar', 'extra'])
-  assert.deepEqual(ids.filter((id) => r.cardGroup(id) === 'own'), ['amao-star', 'amao-own'], '自己的启明星（传说）也算自己的，不进干扰项')
+  assert.deepEqual([...new Set(groups)], ['own', 'support', 'base', 'extra'])
+  assert.deepEqual(ids.filter((id) => r.cardGroup(id) === 'own'), ['amao-star', 'amao-own', 'amao2-own'],
+    '这张偶像卡自己的（启明星是传说也算自己的）排前面，同角色其他偶像卡的排后面')
+  assert.equal(CARD_GROUPS.own.label, '这个角色的偶像卡')
   assert.deepEqual(ids.filter((id) => r.cardGroup(id) === 'base'), ['plain-ssr', 'plain-sr'], '组内按稀有度')
-  assert.deepEqual(ids.filter((id) => r.cardGroup(id) === 'sameChar'), ['amao2-own'])
   for (const id of ['basic', 'sleepy', 'legend', 'teacher']) assert.equal(r.cardGroup(id), 'extra', id)
   assert.equal(CARD_GROUPS.extra.folded, true, '干扰项默认折叠')
 })
