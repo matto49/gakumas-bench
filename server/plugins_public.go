@@ -14,11 +14,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -92,7 +94,12 @@ func (s *Store) catalogEntryOf(p pluginInfo) (catalogEntry, bool) {
 	if len(vs) == 0 {
 		return catalogEntry{}, false
 	}
-	v := vs[len(vs)-1]
+	v := vs[0]
+	for _, x := range vs[1:] { // 按 semver 取最高的（不按上传先后：2.0.0 之后补传 1.0.1，最新版还是 2.0.0）
+		if compareSemver(x.Version, v.Version) > 0 {
+			v = x
+		}
+	}
 	var m pluginManifest
 	_ = readJSON(filepath.Join(s.versionDir(p.ID, v.Version), "plugin.json"), &m)
 	desc := p.Description
@@ -292,9 +299,14 @@ func (a *App) handlePluginReview(w http.ResponseWriter, r *http.Request, user st
 	var b struct {
 		Approve bool   `json:"approve"`
 		Note    string `json:"note"`
+		SHA256  string `json:"sha256"` // 审核员看过的那份包的 sha256（待审队列里给的）
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&b) != nil {
 		fail(w, 400, "请求体不是 JSON")
+		return
+	}
+	if len(b.SHA256) != 64 {
+		fail(w, 400, "要带上审核的那份包的 sha256（待审队列里有）")
 		return
 	}
 	if _, ok := a.store.pluginInfoOf(id); !ok || !semverRe.MatchString(ver) {
@@ -305,7 +317,11 @@ func (a *App) handlePluginReview(w http.ResponseWriter, r *http.Request, user st
 	if b.Approve {
 		status = "approved"
 	}
-	if err := a.store.setVersionStatus(id, ver, status, user, strings.TrimSpace(b.Note)); err != nil {
+	if err := a.store.setVersionStatus(id, ver, status, user, strings.TrimSpace(b.Note), b.SHA256); err != nil {
+		if errors.Is(err, errPackageChanged) {
+			fail(w, 409, err.Error())
+			return
+		}
 		fail(w, 404, "没有这个版本")
 		return
 	}
@@ -377,4 +393,54 @@ func (a *App) handlePluginAdminDownload(w http.ResponseWriter, r *http.Request, 
 	}
 	w.Header().Set("Content-Disposition", `attachment; filename="`+id+"-"+ver+`.zip"`)
 	http.ServeFile(w, r, p)
+}
+
+// compareSemver 比两个 semver（semverRe 认得的）：主.次.修订按数字比；修订号一样时没有预发布的大，预发布按点分段比
+func compareSemver(a, b string) int {
+	split := func(v string) ([3]int, string) {
+		var n [3]int
+		core, pre, _ := strings.Cut(strings.SplitN(v, "+", 2)[0], "-")
+		for i, part := range strings.SplitN(core, ".", 3) {
+			n[i], _ = strconv.Atoi(part)
+		}
+		return n, pre
+	}
+	na, pa := split(a)
+	nb, pb := split(b)
+	for i := range na {
+		if na[i] != nb[i] {
+			if na[i] < nb[i] {
+				return -1
+			}
+			return 1
+		}
+	}
+	switch {
+	case pa == pb:
+		return 0
+	case pa == "":
+		return 1
+	case pb == "":
+		return -1
+	}
+	xa, xb := strings.Split(pa, "."), strings.Split(pb, ".")
+	for i := 0; i < len(xa) && i < len(xb); i++ {
+		ia, ea := strconv.Atoi(xa[i])
+		ib, eb := strconv.Atoi(xb[i])
+		switch {
+		case ea == nil && eb == nil && ia != ib:
+			if ia < ib {
+				return -1
+			}
+			return 1
+		case (ea == nil) != (eb == nil): // 数字段比字母段小
+			if ea == nil {
+				return -1
+			}
+			return 1
+		case ea != nil && xa[i] != xb[i]:
+			return strings.Compare(xa[i], xb[i])
+		}
+	}
+	return len(xa) - len(xb)
 }

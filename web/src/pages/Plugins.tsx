@@ -346,7 +346,7 @@ export function AdminPlugins() {
       await api(`api/admin/plugins/${it.plugin.id}/versions/${it.version.version}/review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approve, note }),
+        body: JSON.stringify({ approve, note, sha256: it.version.sha256 }), // 绑定看过的那份包：作者中途重传会 409
       })
       toast.success(approve ? '已通过' : '已退回')
       q.reload()

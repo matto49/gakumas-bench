@@ -41,7 +41,7 @@ func TestReviewCatalogDownloadRating(t *testing.T) {
 	if c := getCatalog(t, do); len(c.Plugins) != 0 {
 		t.Fatalf("没审核就进了目录：%+v", c.Plugins)
 	}
-	review := `{"approve":true,"note":"ok"}`
+	review := `{"approve":true,"note":"ok","sha256":"` + shaOf(pkg) + `"}`
 	if w := do("POST", "/api/admin/plugins/my-plugin/versions/1.0.0/review", review, "bob"); w.Code != 403 {
 		t.Fatalf("非管理员也能审 %d", w.Code)
 	}

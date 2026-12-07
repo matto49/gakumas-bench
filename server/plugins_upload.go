@@ -64,11 +64,17 @@ type pluginManifest struct {
 	Description string `json:"description"`
 	Category    string `json:"category"`
 	UsesHidden  bool   `json:"uses_hidden"`
-	Requires    struct {
+	// Acts / Command / Contributes 的工具、上下文、面板是用户要同意的权限：原样带进目录和审核页，客户端装之前显示、更新时比差异
+	Acts     []string `json:"acts,omitempty"`
+	Command  []string `json:"command,omitempty"`
+	Requires struct {
 		Hiro string `json:"hiro"`
 	} `json:"requires"`
 	Contributes struct {
-		Advisors []advisorDecl `json:"advisors"`
+		Advisors []advisorDecl    `json:"advisors"`
+		Tools    []map[string]any `json:"tools,omitempty"`
+		Context  bool             `json:"context,omitempty"`
+		Panels   []map[string]any `json:"panels,omitempty"`
 	} `json:"contributes"`
 }
 
@@ -95,6 +101,8 @@ func validateManifest(id string, m pluginManifest) error {
 		return fmt.Errorf("包里 plugin.json 的 id 是 %q，和插件 %q 不一致", m.ID, id)
 	case !semverRe.MatchString(m.Version):
 		return fmt.Errorf("version %q 不是 semver（如 1.2.3）", m.Version)
+	case len(m.Command) == 0 || strings.TrimSpace(m.Command[0]) == "":
+		return errors.New("plugin.json 没写怎么启动（command），客户端装不上")
 	case strings.TrimSpace(m.Name) == "":
 		return errors.New("plugin.json 缺 name")
 	case m.Category != "" && !pluginCategories[m.Category]:
@@ -140,9 +148,19 @@ func validateZip(raw []byte) (pluginManifest, error) {
 		return m, errors.New("不是 zip 包")
 	}
 	var manifest []byte
+	seen := map[string]bool{}
 	for _, f := range zr.File {
 		name := f.Name
-		clean := path.Clean(strings.ReplaceAll(name, "\\", "/"))
+		if strings.Contains(name, "\\") { // 客户端（zipEntryPath）不认反斜杠路径：审核通过也装不上
+			return m, fmt.Errorf("包里的路径 %q 用了反斜杠，请用 / 分隔（打包工具换成 zip -r 或 7z 的 zip 格式）", name)
+		}
+		clean := path.Clean(name)
+		if !strings.HasSuffix(name, "/") {
+			if seen[clean] { // 客户端解包用 O_EXCL，重复的文件装不上；两份 plugin.json 审核看到的也不一定是装上的那份
+				return m, fmt.Errorf("包里 %q 出现了不止一次", clean)
+			}
+			seen[clean] = true
+		}
 		if strings.HasPrefix(name, "/") || strings.HasPrefix(clean, "../") || clean == ".." || filepath.IsAbs(name) ||
 			(len(name) > 1 && name[1] == ':') {
 			return m, fmt.Errorf("包里有不安全的路径 %q", name)
@@ -222,13 +240,20 @@ func (s *Store) uploadVersion(user, id string, raw []byte, notes, readme string)
 }
 
 // setVersionStatus：审核结果写进 meta（管理员接口和测试用）
-func (s *Store) setVersionStatus(id, ver, status, reviewer, note string) error {
+// errPackageChanged：审核的那份包（sha256）已经不是现在存着的包（作者在审核中途重传了）
+var errPackageChanged = errors.New("这个版本的包在你审核时被作者重传过，sha256 对不上；请刷新待审队列，重新看现在这份")
+
+// setVersionStatus：审核结果写进 meta。sha256 不空时要和存着的包一致（审核绑定管理员看过的那份，防审核中途换包）。
+func (s *Store) setVersionStatus(id, ver, status, reviewer, note, sha string) error {
 	pluginMu.Lock()
 	defer pluginMu.Unlock()
 	p := filepath.Join(s.versionDir(id, ver), "meta.json")
 	var m versionMeta
 	if err := readJSON(p, &m); err != nil {
 		return err
+	}
+	if sha != "" && !strings.EqualFold(sha, m.SHA256) {
+		return errPackageChanged
 	}
 	now := time.Now().UTC()
 	m.Status, m.Reviewer, m.Reviewed, m.ReviewNote = status, reviewer, &now, note

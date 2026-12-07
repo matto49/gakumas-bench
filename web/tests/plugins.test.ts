@@ -44,3 +44,21 @@ test('下载量显示', () => {
   assert.equal(formatCount(1234), '1.2k')
   assert.equal(formatCount(12000), '12k')
 })
+
+test('扩权都要报：模式从具体改成全部、trust 变了、新增游戏操作 / 工具 / 上下文 / 换命令（终审 #6）', () => {
+  const prev = m([{ kind: 'exam_advisor', modes: ['hif'] }, { kind: 'observation_source', trust: 'screen', pages: ['HIF_EXAM'] }], {
+    acts: ['run start daily'], command: ['python', 'a.py'],
+  })
+  const cur = m([{ kind: 'exam_advisor' }, { kind: 'observation_source', trust: 'save', pages: ['HIF_EXAM'] }], {
+    acts: ['run start daily', 'run start hajime'], command: ['python', 'b.py'],
+    contributes: { advisors: [{ kind: 'exam_advisor' }, { kind: 'observation_source', trust: 'save', pages: ['HIF_EXAM'] }], tools: [{ name: 'x' }], context: true },
+  })
+  assert.deepEqual(permissionDiff(prev, cur), [
+    '新增接管：考试出牌 · 全部模式',
+    '数据来源的读数可信度：screen → save',
+    '新增游戏操作：run start hajime',
+    '新开给 AI 用的工具',
+    '新开对话上下文',
+    '换了启动命令',
+  ])
+})

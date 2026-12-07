@@ -100,7 +100,7 @@ func TestUploadVersionValidation(t *testing.T) {
 	if w := upload(t, do, "my-plugin", "alice", good); w.Code != 200 {
 		t.Fatalf("pending 的同版本应能重传 %d %s", w.Code, w.Body.String())
 	}
-	if err := app.store.setVersionStatus("my-plugin", "1.0.0", "approved", "admin", ""); err != nil {
+	if err := app.store.setVersionStatus("my-plugin", "1.0.0", "approved", "admin", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if w := upload(t, do, "my-plugin", "alice", good); w.Code != 409 {
