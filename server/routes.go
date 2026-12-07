@@ -200,6 +200,9 @@ func (app *App) routes(static, web string) http.Handler {
 
 	// 要令牌
 	auth.GET("/me", h(app.handleMe))
+	// 初星助手插件市场（plugins.go）
+	auth.POST("/plugins", h(app.handleCreatePlugin))
+	auth.GET("/me/plugins", h(app.handleMyPlugins))
 	auth.GET("/me/tokens", h(app.handleMyTokens))
 	auth.POST("/me/password", h(app.handleSetPassword))
 	auth.POST("/me/tokens", h(app.handleNewToken))
