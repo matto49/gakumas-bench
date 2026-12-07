@@ -76,6 +76,8 @@ func (r createPluginReq) check() string {
 	switch {
 	case !validPluginID(r.ID):
 		return "插件 id 只能用小写字母、数字和连字符，3–40 个字符，字母或数字开头结尾"
+	case reservedPluginIDs[r.ID]:
+		return "这个 id 是保留的（初星助手内置插件在用）"
 	case strings.TrimSpace(r.Name) == "" || len([]rune(r.Name)) > 40:
 		return "名称不能为空，最多 40 个字"
 	case len([]rune(r.Description)) > 200:

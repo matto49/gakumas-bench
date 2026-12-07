@@ -116,6 +116,9 @@ func (app *App) routes(static, web string) http.Handler {
 
 	// 公开只读
 	open.GET("/sets", h(app.handleSets))
+	open.GET("/plugins", h(app.handlePluginCatalog))
+	open.GET("/plugins/:id", h(app.handlePluginDetail))
+	open.GET("/plugins/:id/versions/:ver/plugin.zip", h(app.handlePluginDownload))
 	open.GET("/sets/:set/problems", h(app.handleProblems))
 	open.GET("/sets/:set/seeds", h(app.handleSeeds)) // 题集开了 public_seeds 才公开
 	open.GET("/leaderboard", h(app.handleLeaderboard))
@@ -204,6 +207,10 @@ func (app *App) routes(static, web string) http.Handler {
 	auth.POST("/plugins", h(app.handleCreatePlugin))
 	auth.GET("/me/plugins", h(app.handleMyPlugins))
 	auth.POST("/plugins/:id/versions", h(app.handleUploadVersion))
+	auth.POST("/plugins/:id/rating", h(app.handlePluginRating))
+	auth.GET("/admin/plugins/pending", h(app.handlePluginPending))
+	auth.POST("/admin/plugins/:id", h(app.handlePluginAdmin))
+	auth.POST("/admin/plugins/:id/versions/:ver/review", h(app.handlePluginReview))
 	auth.GET("/me/tokens", h(app.handleMyTokens))
 	auth.POST("/me/password", h(app.handleSetPassword))
 	auth.POST("/me/tokens", h(app.handleNewToken))
