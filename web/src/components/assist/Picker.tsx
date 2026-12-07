@@ -20,9 +20,11 @@ function rank(x: PickItem, t: string) {
  *  搜索框里按回车加排第一的那个，multi 时清空搜索框接着输下一个。
  *  wide：弹窗更宽、图标更大（竞技场选技能卡 / P 道具）。sections：不搜索、看「全部」时按这几组分段显示（顺序照给的），
  *  folded 的组默认收起、点了展开；搜索时照样搜得到（12-06 群友反馈：基础卡这些干扰项放最后、默认折叠） */
-export function Picker({ open, title, items, onPick, onClose, multi, note, wide, sections }: {
+export function Picker({ open, title, items, onPick, onClose, multi, note, wide, sections, footer }: {
   open: boolean; title: string; items: PickItem[]; onPick: (id: string) => void; onClose: () => void; multi?: boolean; note?: string
   wide?: boolean; sections?: { label: string; folded?: boolean }[]
+  /** 列表下面的一块（比如「显示其他计划的偶像」开关） */
+  footer?: React.ReactNode
 }) {
   const [q, setQ] = useState('')
   const [group, setGroup] = useState<string | null>(null)
@@ -103,6 +105,7 @@ export function Picker({ open, title, items, onPick, onClose, multi, note, wide,
             </>
           )}
         </div>
+      {footer && <div className="shrink-0">{footer}</div>}
       </DialogContent>
     </Dialog>
   )

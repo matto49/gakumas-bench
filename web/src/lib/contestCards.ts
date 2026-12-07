@@ -132,3 +132,8 @@ export function setCustom(card: DeckCard, cz: [string, number][]): DeckCard {
 export function normalizeCard(card: DeckCard): DeckCard {
   return card.cz.length > 0 && card.up < 1 ? { ...card, up: 1 } : card
 }
+
+/** 选偶像卡的列表：舞台限定了培育计划，默认只列能上的（12-06 群友反馈）；showAll 时全列出来，能上的排前面（选了上不了的会自动换舞台） */
+export function idolChoices<T extends { fits: boolean }>(xs: T[], showAll: boolean): T[] {
+  return showAll ? [...xs].sort((a, b) => Number(b.fits) - Number(a.fits)) : xs.filter((x) => x.fits)
+}

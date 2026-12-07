@@ -2,7 +2,7 @@
 // 跑法：cd web && pnpm test（node --test，Node 22 自带去类型）
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cardRules, CARD_GROUPS, itemOrder, normalizeCard, setCustom, setUp, swapCards } from '../src/lib/contestCards.ts'
+import { cardRules, CARD_GROUPS, idolChoices, itemOrder, normalizeCard, setCustom, setUp, swapCards } from '../src/lib/contestCards.ts'
 
 const card = (name: string, extra: Record<string, unknown> = {}) => ({ name, rarity: 'SSR', plan: 'PLAN1', category: 'ACTIVE_SKILL', up: { '0': { name, text: '' }, '1': { name: name + '+', text: '' } }, ...extra })
 
@@ -98,4 +98,10 @@ test('定制必须先强化：定制时自动强化，退回未强化时定制�
   assert.deepEqual(setUp(plain, 1), { card: { id: 'a', up: 1, cz: [] }, cleared: false })
   assert.deepEqual(setCustom(custom, []), { id: 'a', up: 1, cz: [] }, '清空定制不动强化')
   assert.deepEqual(normalizeCard({ id: 'a', up: 0, cz: [['d1', 2]] }), { id: 'a', up: 1, cz: [['d1', 2]] })
+})
+
+test('选偶像卡：默认只列能上当前舞台的；打开「显示其他计划」后全列出来，能上的排前面（12-06 群友：舞台已经限定计划）', () => {
+  const xs = [{ id: 'a', fits: false }, { id: 'b', fits: true }, { id: 'c', fits: true }, { id: 'd', fits: false }]
+  assert.deepEqual(idolChoices(xs, false).map((x) => x.id), ['b', 'c'])
+  assert.deepEqual(idolChoices(xs, true).map((x) => x.id), ['b', 'c', 'a', 'd'])
 })

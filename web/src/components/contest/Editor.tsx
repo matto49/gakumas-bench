@@ -8,7 +8,7 @@ import {
   aboutSeconds, applyGktools, bonusPermils, defaultLoadout, defaultParams, firstFittingStage, importGktools, isDefaultParams, isGktoolsLink, packGC1, parseGC1, planFits, saveLoadout, seasonLabel,
   srcOf, stagePlan, useEstimate, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type IssueField, type Quad,
 } from '../../lib/contest'
-import { cardRules, CARD_GROUPS, idolChar, itemOrder, normalizeCard, setCustom as withCustom, signatures } from '../../lib/contestCards'
+import { cardRules, CARD_GROUPS, idolChar, idolChoices, itemOrder, normalizeCard, setCustom as withCustom, signatures } from '../../lib/contestCards'
 import { useApi } from '../../lib/hooks'
 import { aggregate, type UsageData } from '../../lib/usage'
 import { Button } from '@/components/ui/button'
@@ -78,6 +78,9 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
   const idolOk = !l.idol || planFits(stage, idol?.plan)
   const fitIdx = l.idol && !idolOk ? firstFittingStage(season, idol?.plan) : null
   const [pick, setPick] = useState<Pick>(null)
+  // 选偶像卡时显示其他计划的偶像（默认只列能上当前舞台的）；每次打开选择框都从「只看能上的」开始
+  const [otherPlans, setOtherPlans] = useState(false)
+  useEffect(() => { if (pick !== 'idol') setOtherPlans(false) }, [pick])
   const [custom, setCustom] = useState<{ group: 'main' | 'sub'; i: number } | null>(null)
   const [importing, setImporting] = useState(false)
   const [batch, setBatch] = useState(false)
@@ -177,13 +180,12 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
     if (!cat || !pick) return []
     const altName = (kind: 'idols' | 'items' | 'cards', id: string) => (alt?.[kind] as Record<string, { name: string }> | undefined)?.[id]?.name
     if (pick === 'idol') {
-      return Object.entries(cat.idols)
-        .map(([id, d]) => {
-          const fits = planFits(stage, d.plan)
-          const to = fits ? null : firstFittingStage(season, d.plan)
-          return { id, d, fits, to }
-        })
-        .sort((a, b) => Number(b.fits) - Number(a.fits))
+      const all = Object.entries(cat.idols).map(([id, d]) => {
+        const fits = planFits(stage, d.plan)
+        const to = fits ? null : firstFittingStage(season, d.plan)
+        return { id, d, fits, to }
+      })
+      return idolChoices(all, otherPlans)
         .map(({ id, d, fits, to }) => ({
           id, name: d.name, alt: altName('idols', id), img: idolThumbUrl(id), group: charOf(d.name),
           sub: [d.rarity, planName(d.plan), fits ? '' : to !== null ? `选了会换到舞台 ${to + 1}` : '这个赛季没有合的舞台'].filter(Boolean).join(' · '),
@@ -213,7 +215,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
           sub: [c.rarity, c.plan && planName(c.plan), c.src === 'support' ? '支援卡' : ''].filter(Boolean).join(' · '), text: c.up['0']?.text, img: c.asset ? spriteUrl(c.asset) : undefined,
         }
       })
-  }, [cat, alt, pick, stage, season, rules, terms, itemShare])
+  }, [cat, alt, pick, stage, season, rules, terms, itemShare, otherPlans])
 
   const onPick = (id: string) => {
     if (pick === 'idol') { pickIdol(id); setPick(null); return }
@@ -474,7 +476,13 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
         multi={pick === 'item' || pick === 'main' || pick === 'sub'} onPick={onPick} onClose={() => setPick(null)}
         wide={pick === 'main' || pick === 'sub' || pick === 'item'}
         sections={pick === 'main' || pick === 'sub' ? Object.values(CARD_GROUPS).map((x) => ({ label: x.label, folded: x.folded })) : undefined}
-        note={pick === 'idol' ? '能上当前舞台的排在前面；选了上不了的会自动换舞台'
+        footer={pick === 'idol' && stagePlan(stage) ? (
+          <button type="button" onClick={() => setOtherPlans((v) => !v)}
+            className="min-h-[40px] w-full cursor-pointer rounded-lg border border-dashed border-line-strong text-[13px] text-ink-2 hover:border-brand hover:text-brand-ink">
+            {otherPlans ? '只看能上这个舞台的偶像' : `显示其他计划的偶像（${Object.values(cat?.idols ?? {}).filter((d) => !planFits(stage, d.plan)).length} 张，选了会自动换到合的舞台）`}
+          </button>
+        ) : undefined}
+        note={pick === 'idol' ? (otherPlans ? '能上当前舞台的排在前面；选了上不了的会自动换舞台' : `只列能上舞台 ${l.stage + 1}（${planName(stagePlan(stage) ?? '')}）的偶像卡`)
           : pick === 'main' || pick === 'sub' ? '点一张加一张，可以连续加（最多 6 张）；搜索框里按回车加排第一的。基础卡、睡意、老师和传说卡收在最后，搜索时照样能搜到；强化和定制加完后点格子里的卡改'
             : pick === 'item' ? '只列这张偶像卡自带的和支援卡发的、考试里有效果的道具（育成道具、剧本道具不影响打分，不列）；按 H.I.F 排行榜回忆里带的比例排；搜索框里按回车加排第一的' : undefined} />
       <BatchAddDialog open={batch} onClose={() => setBatch(false)} allowed={allowedCards} cat={cat} alt={alt}
