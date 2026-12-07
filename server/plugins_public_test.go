@@ -155,3 +155,22 @@ func TestReservedPluginIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminDownloadsPendingPackage(t *testing.T) {
+	t.Setenv("GKBENCH_ADMINS", "admin")
+	_, do := pluginApp(t)
+	_ = do("POST", "/api/plugins", `{"id":"my-plugin","name":"示例","category":"exam"}`, "alice")
+	pkg := makeZip(t, zipEntry{name: "plugin.json", body: manifestJSON("my-plugin", "1.0.0", "")})
+	_ = upload(t, do, "my-plugin", "alice", pkg)
+	path := "/api/admin/plugins/my-plugin/versions/1.0.0/plugin.zip"
+	if w := do("GET", path, "", "bob"); w.Code != 403 {
+		t.Fatalf("非管理员能下待审包 %d", w.Code)
+	}
+	w := do("GET", path, "", "admin")
+	if w.Code != 200 || w.Body.Len() != len(pkg) {
+		t.Fatalf("管理员下待审包 %d len=%d", w.Code, w.Body.Len())
+	}
+	if w := do("GET", "/api/plugins/my-plugin/versions/1.0.0/plugin.zip", "", ""); w.Code != 404 {
+		t.Fatalf("待审包公开接口应 404，得 %d", w.Code)
+	}
+}

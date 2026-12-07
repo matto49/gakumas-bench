@@ -211,6 +211,7 @@ func (app *App) routes(static, web string) http.Handler {
 	auth.GET("/admin/plugins/pending", h(app.handlePluginPending))
 	auth.POST("/admin/plugins/:id", h(app.handlePluginAdmin))
 	auth.POST("/admin/plugins/:id/versions/:ver/review", h(app.handlePluginReview))
+	auth.GET("/admin/plugins/:id/versions/:ver/plugin.zip", h(app.handlePluginAdminDownload))
 	auth.GET("/me/tokens", h(app.handleMyTokens))
 	auth.POST("/me/password", h(app.handleSetPassword))
 	auth.POST("/me/tokens", h(app.handleNewToken))

@@ -358,3 +358,23 @@ func (a *App) handlePluginAdmin(w http.ResponseWriter, r *http.Request, user str
 	}
 	writeJSONResp(w, 200, p)
 }
+
+// handlePluginAdminDownload：管理员下载任意状态的版本包（审核时看代码），不计下载数
+func (a *App) handlePluginAdminDownload(w http.ResponseWriter, r *http.Request, user string) {
+	if !isAdmin(user) {
+		fail(w, 403, "只有管理员能下载待审的包")
+		return
+	}
+	id, ver := r.PathValue("id"), r.PathValue("ver")
+	if _, ok := a.store.pluginInfoOf(id); !ok || !semverRe.MatchString(ver) {
+		http.NotFound(w, r)
+		return
+	}
+	p := filepath.Join(a.store.versionDir(id, ver), "plugin.zip")
+	if _, err := os.Stat(p); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Disposition", `attachment; filename="`+id+"-"+ver+`.zip"`)
+	http.ServeFile(w, r, p)
+}
