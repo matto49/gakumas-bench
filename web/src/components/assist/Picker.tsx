@@ -177,7 +177,7 @@ function Selected({ label, xs, max, onRemove }: { label: string; xs: PickItem[];
         <ul className="flex flex-wrap gap-1.5">
           {xs.map((x, i) => (
             <li key={`${x.id}-${i}`} title={[x.name, x.alt].filter(Boolean).join('\n')}
-              className="flex min-h-[40px] max-w-[13em] items-center gap-1.5 rounded-lg border border-line bg-surface py-1 pr-0.5 pl-1">
+              className="flex min-h-[40px] max-w-[17em] items-center gap-1.5 rounded-lg border border-line bg-surface py-1 pr-0.5 pl-1">
               {x.img ? <img src={x.img} alt="" width={30} height={30} className="size-[30px] shrink-0 rounded bg-surface-3 object-cover" />
                 : <span className="size-[30px] shrink-0 rounded bg-surface-3" />}
               <span className="min-w-0 truncate text-[12.5px] font-semibold text-ink">{x.name || x.id}</span>

@@ -8,7 +8,7 @@ import {
   aboutSeconds, applyGktools, bonusPermils, defaultLoadout, defaultParams, firstFittingStage, importGktools, isDefaultParams, isGktoolsLink, packGC1, parseGC1, planFits, saveLoadout, seasonLabel,
   srcOf, stagePlan, useEstimate, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type IssueField, type Quad,
 } from '../../lib/contest'
-import { cardRules, CARD_GROUPS, idolChar, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom as withCustom, signatures } from '../../lib/contestCards'
+import { addItem, cardRules, CARD_GROUPS, ITEM_GROUPS, idolChar, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom as withCustom, signatures } from '../../lib/contestCards'
 import { draftKey, hasContent, moveDraft, type Drafts } from '../../lib/contestDrafts'
 import { useApi } from '../../lib/hooks'
 import { aggregate, type UsageData } from '../../lib/usage'
@@ -226,7 +226,7 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
           const d = cat.items[id], sh = itemShare[id]
           return {
             id, name: d.name, alt: altName('items', id), text: d.text, img: d.asset ? spriteUrl(d.asset) : undefined,
-            group: rules.ownItem(id) ? '这张偶像卡的' : '支援卡的道具',
+            group: rules.ownItem(id) ? ITEM_GROUPS.own : ITEM_GROUPS.support,
             sub: [d.rarity, sh ? `排行榜回忆里 ${Math.round(sh * 100)}% 带` : ''].filter(Boolean).join(' · '),
           }
         })
@@ -245,7 +245,7 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
 
   const onPick = (id: string) => {
     if (pick === 'idol') { pickIdol(id); setPick(null); return }
-    if (pick === 'item') { if (l.items.length < 4 && !l.items.includes(id)) set({ items: [...l.items, id] }); return }
+    if (pick === 'item') { set({ items: addItem(l.items, id, idol) }); return }
     if (pick === 'main' || pick === 'sub') {
       const xs = l[pick]
       if (xs.length < 6) {
@@ -529,7 +529,8 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
           label: 'P 道具已选', max: 4, onRemove: (i) => set({ items: l.items.filter((_, j) => j !== i) }),
           xs: l.items.map((id) => ({ id, name: cat?.items[id]?.name ?? id, img: cat?.items[id]?.asset ? spriteUrl(cat.items[id].asset!) : undefined })),
         } : undefined}
-        sections={pick === 'main' || pick === 'sub' ? Object.values(CARD_GROUPS).map((x) => ({ label: x.label, folded: x.folded })) : undefined}
+        sections={pick === 'main' || pick === 'sub' ? Object.values(CARD_GROUPS).map((x) => ({ label: x.label, folded: x.folded }))
+          : pick === 'item' ? Object.values(ITEM_GROUPS).map((label) => ({ label })) : undefined}
         footer={pick === 'idol' && stagePlan(stage) ? (
           <button type="button" onClick={() => setOtherPlans((v) => !v)}
             className="min-h-[40px] w-full cursor-pointer rounded-lg border border-dashed border-line-strong text-[13px] text-ink-2 hover:border-brand hover:text-brand-ink">
@@ -538,7 +539,7 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
         ) : undefined}
         note={pick === 'idol' ? (otherPlans ? '能上当前舞台的排在前面；选了上不了的会自动换舞台' : `只列能上舞台 ${l.stage + 1}（${planName(stagePlan(stage) ?? '')}）的偶像卡`)
           : pick === 'main' || pick === 'sub' ? '点一张加一张，可以连续加（最多 6 张）；搜索框里按回车加排第一的。基础卡、睡意、老师和传说卡收在最后，搜索时照样能搜到；强化和定制加完后点格子里的卡改'
-            : pick === 'item' ? '只列这张偶像卡自带的和支援卡发的、考试里有效果的道具（育成道具、剧本道具不影响打分，不列）；按 H.I.F 排行榜回忆里带的比例排；搜索框里按回车加排第一的' : undefined} />
+            : pick === 'item' ? '竞技场只带主回忆的 P 道具（副回忆不带），所以只列这张偶像卡的固有道具（二花前、二花后选一个，加另一个会换掉）和支援卡发的、考试里有效果的道具；舞台道具自动带上，不用加。按 H.I.F 排行榜回忆里带的比例排；搜索框里按回车加排第一的' : undefined} />
       <BatchAddDialog open={batch} onClose={() => setBatch(false)} allowed={allowedCards} cat={cat} alt={alt}
         free={{ main: 6 - l.main.length, sub: 6 - l.sub.length }}
         onAdd={(main, sub) => { set({ main: [...l.main, ...main], sub: [...l.sub, ...sub] }); setHistory((h) => [...main, ...sub].reduce((acc, c) => pushHistory(acc, c.id), h)) }} />

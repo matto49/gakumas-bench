@@ -142,3 +142,17 @@ export function idolChoices<T extends { fits: boolean }>(xs: T[], showAll: boole
 export const HISTORY_MAX = 30
 export const pushHistory = (h: string[], id: string): string[] => [id, ...h.filter((x) => x !== id)].slice(0, HISTORY_MAX)
 export const removeHistory = (h: string[], id: string): string[] => h.filter((x) => x !== id)
+
+/** 竞技场的 P 道具 = 舞台自带的 + 主回忆的（副回忆不带道具，模拟包 formation.py 按实战抓包核对过）。
+ *  主回忆就是这张偶像卡的一次培育：固有 P 道具只有一个版本（二花前或二花后），加另一个版本时原位换掉；同一个道具不重复；最多 4 个 */
+export const ITEM_MAX = 4
+export const ITEM_GROUPS = { own: '这张偶像卡的', support: '支援卡的道具' } as const
+export function addItem(items: string[], id: string, idol: { item?: string; item_up?: string } | undefined): string[] {
+  if (items.includes(id)) return items
+  const versions = [idol?.item, idol?.item_up].filter((x): x is string => !!x)
+  if (versions.includes(id)) {
+    const i = items.findIndex((x) => versions.includes(x))
+    if (i >= 0) return items.map((x, j) => (j === i ? id : x))
+  }
+  return items.length < ITEM_MAX ? [...items, id] : items
+}

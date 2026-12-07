@@ -2,7 +2,7 @@
 // 跑法：cd web && pnpm test（node --test，Node 22 自带去类型）
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cardRules, CARD_GROUPS, HISTORY_MAX, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom, setUp, swapCards } from '../src/lib/contestCards.ts'
+import { addItem, cardRules, CARD_GROUPS, HISTORY_MAX, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom, setUp, swapCards } from '../src/lib/contestCards.ts'
 
 const card = (name: string, extra: Record<string, unknown> = {}) => ({ name, rarity: 'SSR', plan: 'PLAN1', category: 'ACTIVE_SKILL', up: { '0': { name, text: '' }, '1': { name: name + '+', text: '' } }, ...extra })
 
@@ -115,4 +115,14 @@ test('最近选过的技能卡：新选的放最前、重复的挪到最前不�
   assert.equal(h.length, HISTORY_MAX)
   assert.equal(h[0], `x${HISTORY_MAX + 4}`)
   assert.deepEqual(removeHistory(['a', 'b', 'c'], 'b'), ['a', 'c'])
+})
+
+test('加 P 道具：固有道具二花前 / 二花后只能有一个，加另一个就原位换掉；重复的不加；满 4 个不加', () => {
+  const idol = { item: 'amao-item', item_up: 'amao-item+' }
+  assert.deepEqual(addItem(['amao-item', 'x'], 'amao-item+', idol), ['amao-item+', 'x'])
+  assert.deepEqual(addItem(['x', 'amao-item+'], 'amao-item', idol), ['x', 'amao-item'])
+  assert.deepEqual(addItem(['x'], 'x', idol), ['x'])
+  assert.deepEqual(addItem(['a', 'b', 'c', 'd'], 'e', idol), ['a', 'b', 'c', 'd'])
+  assert.deepEqual(addItem(['a', 'b', 'c', 'amao-item'], 'amao-item+', idol), ['a', 'b', 'c', 'amao-item+'], '满了也能换版本')
+  assert.deepEqual(addItem(['a'], 'b', undefined), ['a', 'b'])
 })
