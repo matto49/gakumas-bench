@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Fragment, useMemo, useState } from 'react'
+import { Search, X } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { cx } from '../ui'
@@ -20,11 +20,14 @@ function rank(x: PickItem, t: string) {
  *  搜索框里按回车加排第一的那个，multi 时清空搜索框接着输下一个。
  *  wide：弹窗更宽、图标更大（竞技场选技能卡 / P 道具）。sections：不搜索、看「全部」时按这几组分段显示（顺序照给的），
  *  folded 的组默认收起、点了展开；搜索时照样搜得到（12-06 群友反馈：基础卡这些干扰项放最后、默认折叠） */
-export function Picker({ open, title, items, onPick, onClose, multi, note, wide, sections, footer }: {
+export function Picker({ open, title, items, onPick, onClose, multi, note, wide, sections, footer, pinned }: {
   open: boolean; title: string; items: PickItem[]; onPick: (id: string) => void; onClose: () => void; multi?: boolean; note?: string
   wide?: boolean; sections?: { label: string; folded?: boolean }[]
   /** 列表下面的一块（比如「显示其他计划的偶像」开关） */
   footer?: React.ReactNode
+  /** 分段显示时插在 after 这一组下面的一组（比如「最近选过」）：ids 按给的顺序，只列 items 里有的；每张可以删、整组可以清空。
+   *  after 这一组不在时放最前 */
+  pinned?: { after: string; label: string; ids: string[]; onRemove: (id: string) => void; onClear: () => void }
 }) {
   const [q, setQ] = useState('')
   const [group, setGroup] = useState<string | null>(null)
@@ -48,8 +51,24 @@ export function Picker({ open, title, items, onPick, onClose, multi, note, wide,
     .map((sec) => ({ ...sec, xs: items.filter((x) => x.group === sec.label), open: !sec.folded || unfolded.includes(sec.label) }))
     .filter((sec) => sec.xs.length > 0), [segmented, sections, items, unfolded])
   const first = segmented ? segs.find((sec) => sec.open)?.xs[0] : shown[0]
+  const pinnedXs = useMemo(() => {
+    if (!pinned) return []
+    const by = new Map(items.map((x) => [x.id, x]))
+    return pinned.ids.map((id) => by.get(id)).filter((x): x is PickItem => !!x)
+  }, [pinned, items])
   const reset = () => { setQ(''); setGroup(null); setAdded([]); setUnfolded([]) }
   const take = (id: string) => { onPick(id); setAdded((a) => [...a, id]); if (!multi) { onClose(); reset() } }
+  const pinnedBlock = segmented && pinned && pinnedXs.length > 0 && (
+    <section key="__pinned" aria-label={pinned.label}>
+      <h4 className="sticky top-0 z-10 mb-1.5 flex items-center gap-2 bg-surface py-1 text-[12.5px] font-bold text-ink-2">
+        {pinned.label}<span className="num font-normal text-ink-3">{pinnedXs.length}</span>
+        <button type="button" onClick={pinned.onClear}
+          className="min-h-[32px] cursor-pointer rounded-full border border-line px-3 text-[12px] font-semibold text-ink-2 hover:border-line-strong">清空</button>
+      </h4>
+      <Grid xs={pinnedXs} wide={wide} added={added} take={take} onRemove={pinned.onRemove} />
+    </section>
+  )
+  const pinnedFirst = !!pinnedBlock && !segs.some((sec) => sec.label === pinned?.after)
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) { onClose(); reset() } }}>
       <DialogContent className={cx('flex max-h-[calc(100dvh-2rem)] flex-col gap-3 p-4', wide ? 'sm:max-w-5xl' : 'sm:max-w-3xl')}>
@@ -82,8 +101,10 @@ export function Picker({ open, title, items, onPick, onClose, multi, note, wide,
         <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
           {segmented ? (
             <div className="space-y-4">
+              {pinnedFirst && pinnedBlock}
               {segs.map((sec) => (
-                <section key={sec.label} aria-label={sec.label}>
+                <Fragment key={sec.label}>
+                <section aria-label={sec.label}>
                   <h4 className="sticky top-0 z-10 mb-1.5 flex items-center gap-2 bg-surface py-1 text-[12.5px] font-bold text-ink-2">
                     {sec.label}<span className="num font-normal text-ink-3">{sec.xs.length}</span>
                     {sec.folded && (
@@ -95,6 +116,8 @@ export function Picker({ open, title, items, onPick, onClose, multi, note, wide,
                   </h4>
                   {sec.open && <Grid xs={sec.xs} wide={wide} added={added} take={take} />}
                 </section>
+                {!pinnedFirst && sec.label === pinned?.after && pinnedBlock}
+                </Fragment>
               ))}
             </div>
           ) : (
@@ -112,13 +135,14 @@ export function Picker({ open, title, items, onPick, onClose, multi, note, wide,
 }
 
 /** 一格一个可选的东西。wide 时图标大（64px）、格子宽，名字和效果都看得清 */
-function Grid({ xs, wide, added, take }: { xs: PickItem[]; wide?: boolean; added: string[]; take: (id: string) => void }) {
+function Grid({ xs, wide, added, take, onRemove }: { xs: PickItem[]; wide?: boolean; added: string[]; take: (id: string) => void; onRemove?: (id: string) => void }) {
   return (
     <div className={cx('grid gap-2', wide ? 'grid-cols-[repeat(auto-fill,minmax(230px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(170px,1fr))]')}>
       {xs.map((x) => (
-        <button key={x.id} type="button" title={[x.name, x.alt, x.text].filter(Boolean).join('\n')}
+        <div key={x.id} className="relative">
+        <button type="button" title={[x.name, x.alt, x.text].filter(Boolean).join('\n')}
           onClick={() => take(x.id)}
-          className={cx('flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface p-1.5 text-left transition-colors duration-150 hover:border-brand hover:bg-brand-tint',
+          className={cx('flex h-full min-h-[44px] w-full cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface p-1.5 text-left transition-colors duration-150 hover:border-brand hover:bg-brand-tint',
             wide && 'items-start gap-2.5 p-2', added.includes(x.id) && 'border-brand')}>
           {x.img ? <img src={x.img} alt="" width={wide ? 64 : 36} height={wide ? 64 : 36} loading="lazy" className={cx('shrink-0 rounded-md bg-surface-3 object-cover', wide ? 'size-16' : 'size-9')} />
             : <span className={cx('shrink-0 rounded-md bg-surface-3', wide ? 'size-16' : 'size-9')} />}
@@ -130,6 +154,13 @@ function Grid({ xs, wide, added, take }: { xs: PickItem[]; wide?: boolean; added
               : !wide && x.sub && <span className="block truncate text-[11px] text-ink-3">{x.sub}</span>}
           </span>
         </button>
+        {onRemove && (
+          <button type="button" aria-label={`从最近选过里删掉 ${x.name}`} title="从最近选过里删掉" onClick={() => onRemove(x.id)}
+            className="absolute -top-1.5 -right-1.5 grid size-[26px] cursor-pointer place-items-center rounded-full border border-line bg-surface text-ink-3 shadow-sm hover:text-ink">
+            <X size={13} />
+          </button>
+        )}
+        </div>
       ))}
     </div>
   )

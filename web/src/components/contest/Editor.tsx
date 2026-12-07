@@ -8,7 +8,7 @@ import {
   aboutSeconds, applyGktools, bonusPermils, defaultLoadout, defaultParams, firstFittingStage, importGktools, isDefaultParams, isGktoolsLink, packGC1, parseGC1, planFits, saveLoadout, seasonLabel,
   srcOf, stagePlan, useEstimate, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type IssueField, type Quad,
 } from '../../lib/contest'
-import { cardRules, CARD_GROUPS, idolChar, idolChoices, itemOrder, normalizeCard, setCustom as withCustom, signatures } from '../../lib/contestCards'
+import { cardRules, CARD_GROUPS, idolChar, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom as withCustom, signatures } from '../../lib/contestCards'
 import { useApi } from '../../lib/hooks'
 import { aggregate, type UsageData } from '../../lib/usage'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,7 @@ import { CardBoard, ItemTiles } from './CardBoard'
 import { imageFrom, ScreenshotImport, type ShotNotice } from './ScreenshotImport'
 
 type Pick = null | 'idol' | 'item' | 'main' | 'sub'
+const CARD_HISTORY_KEY = 'gkbench.contest.cardHistory'
 
 /** 局数：常用几档 + 手填；上限由服务器按模拟包版本给（server/contest.go contestMaxRuns：新包 10000，旧包 2000） */
 export const runPresets = (max: number) => [100, 500, 1000, 2000, 5000, 10000].filter((n) => n <= max)
@@ -80,6 +81,15 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
   const [pick, setPick] = useState<Pick>(null)
   // 选偶像卡时显示其他计划的偶像（默认只列能上当前舞台的）；每次打开选择框都从「只看能上的」开始
   const [otherPlans, setOtherPlans] = useState(false)
+  // 最近选过的技能卡（存在浏览器本地）：选卡弹窗里「这个角色的偶像卡」下面一组，可以删、可以清空（12-07 用户）
+  const [history, setHistoryState] = useState<string[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem(CARD_HISTORY_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [] } catch { return [] }
+  })
+  const setHistory = (f: (h: string[]) => string[]) => setHistoryState((h) => {
+    const next = f(h)
+    try { localStorage.setItem(CARD_HISTORY_KEY, JSON.stringify(next)) } catch { /* 隐私模式等存不了：只在这次打开里记着 */ }
+    return next
+  })
   useEffect(() => { if (pick !== 'idol') setOtherPlans(false) }, [pick])
   const [custom, setCustom] = useState<{ group: 'main' | 'sub'; i: number } | null>(null)
   const [importing, setImporting] = useState(false)
@@ -222,7 +232,10 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
     if (pick === 'item') { if (l.items.length < 4 && !l.items.includes(id)) set({ items: [...l.items, id] }); return }
     if (pick === 'main' || pick === 'sub') {
       const xs = l[pick]
-      if (xs.length < 6) set({ [pick]: [...xs, { id, up: 0, cz: [] }] } as Partial<ContestLoadout>)
+      if (xs.length < 6) {
+        set({ [pick]: [...xs, { id, up: 0, cz: [] }] } as Partial<ContestLoadout>)
+        setHistory((h) => pushHistory(h, id))
+      }
     }
   }
 
@@ -475,6 +488,10 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
       <Picker open={pick !== null} title={pick === 'idol' ? '选偶像卡' : pick === 'item' ? '加 P 道具' : `给${pick === 'sub' ? '副' : '主'}回忆加技能卡`} items={items}
         multi={pick === 'item' || pick === 'main' || pick === 'sub'} onPick={onPick} onClose={() => setPick(null)}
         wide={pick === 'main' || pick === 'sub' || pick === 'item'}
+        pinned={pick === 'main' || pick === 'sub' ? {
+          after: CARD_GROUPS.own.label, label: '最近选过', ids: history,
+          onRemove: (id) => setHistory((h) => removeHistory(h, id)), onClear: () => setHistory(() => []),
+        } : undefined}
         sections={pick === 'main' || pick === 'sub' ? Object.values(CARD_GROUPS).map((x) => ({ label: x.label, folded: x.folded })) : undefined}
         footer={pick === 'idol' && stagePlan(stage) ? (
           <button type="button" onClick={() => setOtherPlans((v) => !v)}
@@ -487,7 +504,7 @@ export function Editor({ seasons, value, onChange, runs, setRuns, onRun, problem
             : pick === 'item' ? '只列这张偶像卡自带的和支援卡发的、考试里有效果的道具（育成道具、剧本道具不影响打分，不列）；按 H.I.F 排行榜回忆里带的比例排；搜索框里按回车加排第一的' : undefined} />
       <BatchAddDialog open={batch} onClose={() => setBatch(false)} allowed={allowedCards} cat={cat} alt={alt}
         free={{ main: 6 - l.main.length, sub: 6 - l.sub.length }}
-        onAdd={(main, sub) => set({ main: [...l.main, ...main], sub: [...l.sub, ...sub] })} />
+        onAdd={(main, sub) => { set({ main: [...l.main, ...main], sub: [...l.sub, ...sub] }); setHistory((h) => [...main, ...sub].reduce((acc, c) => pushHistory(acc, c.id), h)) }} />
       {custom && l[custom.group][custom.i] && (
         <CustomizeDialog card={l[custom.group][custom.i]} onClose={() => setCustom(null)}
           onChange={(c) => set({ [custom.group]: l[custom.group].map((x, j) => (j === custom.i ? withCustom(c, c.cz) : x)) } as Partial<ContestLoadout>)} />

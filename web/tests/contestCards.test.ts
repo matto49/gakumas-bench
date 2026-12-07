@@ -2,7 +2,7 @@
 // 跑法：cd web && pnpm test（node --test，Node 22 自带去类型）
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cardRules, CARD_GROUPS, idolChoices, itemOrder, normalizeCard, setCustom, setUp, swapCards } from '../src/lib/contestCards.ts'
+import { cardRules, CARD_GROUPS, HISTORY_MAX, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom, setUp, swapCards } from '../src/lib/contestCards.ts'
 
 const card = (name: string, extra: Record<string, unknown> = {}) => ({ name, rarity: 'SSR', plan: 'PLAN1', category: 'ACTIVE_SKILL', up: { '0': { name, text: '' }, '1': { name: name + '+', text: '' } }, ...extra })
 
@@ -105,4 +105,14 @@ test('选偶像卡：默认只列能上当前舞台的；打开「显示其他�
   const xs = [{ id: 'a', fits: false }, { id: 'b', fits: true }, { id: 'c', fits: true }, { id: 'd', fits: false }]
   assert.deepEqual(idolChoices(xs, false).map((x) => x.id), ['b', 'c'])
   assert.deepEqual(idolChoices(xs, true).map((x) => x.id), ['b', 'c', 'a', 'd'])
+})
+
+test('最近选过的技能卡：新选的放最前、重复的挪到最前不重复记、最多记 HISTORY_MAX 张；可以删一张', () => {
+  let h: string[] = []
+  for (const id of ['a', 'b', 'c', 'a']) h = pushHistory(h, id)
+  assert.deepEqual(h, ['a', 'c', 'b'])
+  for (let i = 0; i < HISTORY_MAX + 5; i++) h = pushHistory(h, `x${i}`)
+  assert.equal(h.length, HISTORY_MAX)
+  assert.equal(h[0], `x${HISTORY_MAX + 4}`)
+  assert.deepEqual(removeHistory(['a', 'b', 'c'], 'b'), ['a', 'c'])
 })

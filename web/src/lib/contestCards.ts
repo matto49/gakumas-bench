@@ -137,3 +137,8 @@ export function normalizeCard(card: DeckCard): DeckCard {
 export function idolChoices<T extends { fits: boolean }>(xs: T[], showAll: boolean): T[] {
   return showAll ? [...xs].sort((a, b) => Number(b.fits) - Number(a.fits)) : xs.filter((x) => x.fits)
 }
+
+/** 最近选过的技能卡（12-07 用户：选卡弹窗里「这个角色的偶像卡」下面放一组，可以删、可以清空）：新的在前、不重复、最多 HISTORY_MAX 张 */
+export const HISTORY_MAX = 30
+export const pushHistory = (h: string[], id: string): string[] => [id, ...h.filter((x) => x !== id)].slice(0, HISTORY_MAX)
+export const removeHistory = (h: string[], id: string): string[] => h.filter((x) => x !== id)
