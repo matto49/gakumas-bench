@@ -40,7 +40,10 @@ echo "== 构建 $SHA"
 INDEX_JS=$(grep -o 'assets/index-[^"]*\.js' "$WT/web/dist/index.html" | head -1)
 [ -n "$INDEX_JS" ] || { echo "构建产物里找不到 index-*.js"; exit 1; }
 # 实际生效的静态图根地址（同 Vite 的规则：环境变量优先，其次 .env.production），确认已写进产物
-SPR=${VITE_SPRITES_BASE-$(sed -n 's/^VITE_SPRITES_BASE=//p' "$WT/web/.env.production" 2>/dev/null | tail -1)}
+# .env.production 在 R2 启用前不存在：别让 sed 失败在 pipefail 下把整个脚本静默退出（12-08 出过一次）
+ENV_SPR=
+if [ -f "$WT/web/.env.production" ]; then ENV_SPR=$(sed -n 's/^VITE_SPRITES_BASE=//p' "$WT/web/.env.production" | tail -1); fi
+SPR=${VITE_SPRITES_BASE-$ENV_SPR}
 SPR=$(printf %s "$SPR" | tr -d '[:space:]')
 if [ -n "$SPR" ]; then
   grep -qF "${SPR%/}" "$WT"/web/dist/assets/*.js || { echo "构建产物里没有静态图地址 $SPR"; exit 1; }
