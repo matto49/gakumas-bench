@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
+import { startBootTimers } from '../lib/bootTimers'
 
 const KEY = 'gkb-boot'
-const MIN = 1450 // 最短停留：五个字 1.06 秒才全部弹完，再留 0.4 秒看清
-const MAX = 2600 // 头图再慢也不挡着
 
 /** 进站动画：白底上 Vo / Da / Vi 三道斜杠依次落下，英文副标滑出，「初星攻略站」五个字逐个弹上来，然后整块斜着擦走。
  * 每次打开网站（同一个标签页会话）只播一次；系统开了「减少动态效果」不播。
@@ -14,30 +13,22 @@ export function BootSplash() {
     return 'in'
   })
 
+  // 只在挂载时开一次计时（停留时长、退场条件见 lib/bootTimers.ts）；别依赖 phase，进「等待」时会把兜底定时器清掉
   useEffect(() => {
     if (phase !== 'in') return
     sessionStorage.setItem(KEY, '1')
     const home = location.pathname.replace(/\/?$/, '/') === import.meta.env.BASE_URL // 首页：/
-    let ready = !home || !!(window as { __gkbReady?: boolean }).__gkbReady
-    let minDone = false
-    const go = () => setPhase('out')
-    const onReady = () => {
-      ready = true
-      if (minDone) go()
-    }
-    window.addEventListener('gkb-ready', onReady)
-    const t1 = setTimeout(() => {
-      minDone = true
-      if (ready) go()
-      else setPhase('wait')
-    }, MIN)
-    const t2 = setTimeout(go, MAX)
-    return () => {
-      window.removeEventListener('gkb-ready', onReady)
-      clearTimeout(t1)
-      clearTimeout(t2)
-    }
-  }, [phase])
+    return startBootTimers({
+      isReady: () => !home || !!(window as { __gkbReady?: boolean }).__gkbReady,
+      onReady: (fn) => {
+        window.addEventListener('gkb-ready', fn)
+        return () => window.removeEventListener('gkb-ready', fn)
+      },
+      setPhase,
+      setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimeout: (id) => window.clearTimeout(id as number),
+    })
+  }, [])
 
   useEffect(() => {
     if (phase !== 'out') return
