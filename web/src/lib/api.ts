@@ -102,7 +102,7 @@ export type Row = {
   groups?: Record<string, Group>
   engine: Engine
   about?: AlgoDoc
-  /** 知道牌序的算法（表头 sees_seed、说明 sees=seed 或内置说明看牌序，服务器 seesSeedInfo 算）：网页上不展示，游戏官方 AI 例外，见 seesSeed() */
+  /** 知道牌序的算法（表头 sees_seed、说明 sees=seed 或内置说明看牌序，服务器 seesSeedInfo 算）：排行按「只看画面 / 看牌序」双赛道展示 */
   sees_seed?: boolean
   /** 评测机在固定的一台 Mac 上跑的提交：耗时互相可比 */
   fixed_machine?: boolean
@@ -289,9 +289,16 @@ export type Problem = {
 /** 一道题的场景（服务器从编成和 meta 自动算） */
 export type Scene = { kind?: string; by?: string; source?: string; exam?: string; stage?: string; round?: string; plan?: string; mechanic?: string; idol?: string; turns?: number; deck?: number; items?: string[]; drinks?: string[] }
 
-/** 网站上不展示的看牌序算法：表头 sees_seed，或算法说明里写了 sees=seed（从画面反推种子的也算）（12-02 用户定）。
- *  上限运行另算；游戏官方 AI 例外，留着当参照（12-03 用户定），排行里标明它在真实牌局上往后搜 */
+/** 游戏官方 AI 的算法名（gkbench/algos/official_ai.py）：看牌序，但也留在「只看画面」榜里当参照 */
+export const OFFICIAL_AI = 'external:official-ai'
+
+/** 知道牌序的算法：表头 sees_seed，或算法说明里写了 sees=seed（从画面反推种子的也算）。
+ *  排行拆成「只看画面 / 看牌序」双赛道，分母两边都显示；游戏官方 AI 在「只看画面」榜里留作参照，也会出现在「看牌序」榜 */
 export function seesSeed(r: { sees_seed?: boolean | null; sees?: string | null; algo?: unknown }): boolean {
-  if (r.algo === 'external:official-ai') return false
   return !!r.sees_seed || r.sees === 'seed'
+}
+
+/** 属于「只看画面」赛道（含游戏官方 AI 参照） */
+export function inScreenTrack(r: { sees_seed?: boolean | null; sees?: string | null; algo?: unknown }): boolean {
+  return !seesSeed(r) || r.algo === OFFICIAL_AI
 }

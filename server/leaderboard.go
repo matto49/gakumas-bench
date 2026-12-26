@@ -30,7 +30,7 @@ type Row struct {
 	Kind            string            `json:"kind"`
 	Params          any               `json:"params,omitempty"`
 	Privileged      bool              `json:"privileged"`
-	SeesSeed        bool              `json:"sees_seed,omitempty"` // 知道牌序（网页上除游戏官方 AI 外都不展示，见 hiddenOnSite）
+	SeesSeed        bool              `json:"sees_seed,omitempty"` // 知道牌序（排行按「只看画面 / 看牌序」双赛道展示）
 	BudgetS         any               `json:"step_seconds"`
 	N               int               `json:"n"`
 	Problems        int               `json:"problems"`

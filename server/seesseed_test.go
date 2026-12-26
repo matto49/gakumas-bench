@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// 看牌序的算法（表头 sees_seed、算法说明 sees=seed、内置说明写了 seed）网站上不展示（12-02 用户定），游戏官方 AI 例外（12-03）
+// 看牌序的算法（表头 sees_seed、算法说明 sees=seed、内置说明写了 seed）：排行拆「只看画面 / 看牌序」双赛道展示，同名两类运行不合并
 
 func TestSeesSeedInfo(t *testing.T) {
 	cases := []struct {
@@ -53,8 +53,8 @@ func TestMergeRunsKeepsSeesSeedSeparate(t *testing.T) {
 	}
 }
 
-// 题集信息里「N 种算法跑过」的名单：不含理论上限，也不含看牌序的算法（官方 AI 除外）
-func TestAlgosOfHidesSeesSeed(t *testing.T) {
+// 题集信息里「N 种算法跑过」的名单：不含理论上限，包含只看画面和看牌序的算法
+func TestAlgosOfIncludesSeesSeed(t *testing.T) {
 	s := &Store{Data: t.TempDir()}
 	write := func(run string, extra map[string]any) {
 		m := map[string]any{"schema": "gkbench.run.v2", "run": run, "set": "hif", "label": run}
@@ -71,7 +71,7 @@ func TestAlgosOfHidesSeesSeed(t *testing.T) {
 	write("seedlock", map[string]any{"algo": "external:seedlock", "summary": "反推种子", "sees": "seed"})
 	write("ex-seed", map[string]any{"algo": "external:ex-seed", "sees_seed": true})
 	write("asahi", map[string]any{"algo": "external:official-ai", "sees_seed": true})
-	if got, want := s.algosOf("hif"), []string{"asahi", "uinet"}; !reflect.DeepEqual(got, want) {
+	if got, want := s.algosOf("hif"), []string{"asahi", "ex-seed", "seedlock", "uinet"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("algosOf = %v，应为 %v", got, want)
 	}
 }

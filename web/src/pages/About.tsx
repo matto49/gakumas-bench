@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, KeyRound } from 'lucide-react'
 import { useApi } from '../lib/hooks'
-import { seesSeed, type Row, type SetInfo } from '../lib/api'
+import { inScreenTrack, type Row, type SetInfo } from '../lib/api'
 import { int, ms, pct, pm } from '../lib/format'
 import { setBlurbOf, setTitleOf, sortSets } from '../lib/sets'
 import { Badge } from '@/components/ui/badge'
@@ -64,7 +64,7 @@ function useBoard(set: string) {
   return useMemo(() => {
     const best = new Map<string, Row>()
     for (const r of lb.data ?? []) {
-      if (!r.privileged && seesSeed(r)) continue // 看牌序的算法不上榜
+      if (!r.privileged && !inScreenTrack(r)) continue // 首页小榜只放只看画面（含游戏官方 AI 参照），看牌序在排行页另一个榜
       const k = `${r.privileged ? 'oracle:' : ''}${r.label}`
       const old = best.get(k)
       if (!old || r.problems > old.problems) best.set(k, r)

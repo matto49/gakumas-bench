@@ -84,10 +84,10 @@ function Swatch({ c, dashed }: { c: string; dashed?: boolean }) {
 function RunSelect({ runs, value, onChange, label }: { runs: RunItem[] | null; value: string; onChange: (v: string) => void; label: string }) {
   return (
     <Select label={label} value={value} onChange={onChange} placeholder="选运行" width="18rem"
-      options={(runs ?? []).filter((r) => r.privileged || !seesSeed(r) || r.run === value).map((r) => ({
+      options={(runs ?? []).map((r) => ({
         value: r.run,
         label: r.label,
-        hint: [r.kind === 'template' ? (r.template_seeds ? '32 种牌序' : '旧版') : '自测', r.privileged ? '上限' : r.mode === 'hosted' ? '托管' : ''].filter(Boolean).join(' · '),
+        hint: [r.kind === 'template' ? (r.template_seeds ? '32 种牌序' : '旧版') : '自测', r.privileged ? '上限' : seesSeed(r) ? '看牌序' : r.mode === 'hosted' ? '托管' : ''].filter(Boolean).join(' · '),
       }))} />
   )
 }
