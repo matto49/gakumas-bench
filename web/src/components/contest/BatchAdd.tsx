@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import type { Catalog } from '../../lib/api'
 import { cardName } from '../../lib/catalog'
 import type { DeckCard } from '../../lib/assist'
+import { isText, useKept } from '../../lib/keep'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 
@@ -50,7 +51,7 @@ export function BatchAddDialog({ open, onClose, allowed, cat, alt, free, onAdd }
   open: boolean; onClose: () => void; allowed: string[]; cat: Catalog | null; alt: Catalog | null
   free: { main: number; sub: number }; onAdd: (main: DeckCard[], sub: DeckCard[]) => void
 }) {
-  const [text, setText] = useState('')
+  const [text, setText] = useKept('contest.batch.text', '', isText)
   const hits = useMemo(() => matchNames(text, allowed, cat, alt), [text, allowed, cat, alt])
   const found = hits.flatMap((h) => (h.card ? [h.card] : []))
   const toMain = found.slice(0, free.main)

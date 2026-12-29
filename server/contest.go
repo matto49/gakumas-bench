@@ -8,6 +8,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -269,6 +271,7 @@ type contestJob struct {
 	ID      string
 	IP      string
 	Dir     string
+	Key     string // 任务内容和数据版本（contestKey）：跑完后同样的任务直接给这份结果
 	State   string // queued / running / done / failed / canceled
 	Err     string
 	Runs    int
@@ -449,6 +452,12 @@ func (a *App) handleContestSubmit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
+	// 种子是固定的，同一份编成、同样局数、同一版数据的结果一模一样：跑过就直接给，不排队也不算提交次数
+	key := contestKey(a.contest.Root, job)
+	if id := a.contestCached(key); id != "" {
+		writeJSONResp(w, 200, map[string]any{"id": id, "position": 0, "cached": true})
+		return
+	}
 	ip := clientIP(r)
 	if contestSubmitLimit.count(ip, time.Minute) >= contestPerMinute {
 		fail(w, 429, "提交得太频繁了，过一分钟再试")
@@ -470,7 +479,7 @@ func (a *App) handleContestSubmit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "排队的人太多了，过几分钟再试")
 		return
 	}
-	j := &contestJob{ID: newID(12), IP: ip, State: "queued", created: time.Now()}
+	j := &contestJob{ID: newID(12), IP: ip, Key: key, State: "queued", created: time.Now()}
 	j.Runs, _ = job["runs"].(int)
 	j.Dir = filepath.Join(a.contestJobsDir(), j.ID)
 	if err := os.MkdirAll(j.Dir, 0o755); err != nil {
@@ -496,6 +505,47 @@ func (a *App) handleContestSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	a.contestMu.Unlock()
 	writeJSONResp(w, 200, map[string]any{"id": j.ID, "position": pos})
+}
+
+// contestKey 一个任务的结果由什么决定：任务内容（编成、舞台、局数、种子起点）和这时用的模拟包、赛季数据。
+// 数据版本读不出来时回空，不缓存
+func contestKey(root string, job map[string]any) string {
+	ver, err := contestSeasonsKey(root)
+	if err != nil {
+		return ""
+	}
+	b, err := json.Marshal(job)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(append([]byte(root+"\n"+ver+"\n"), b...))
+	return hex.EncodeToString(sum[:16])
+}
+
+func (a *App) contestRememberLocked(key, id string) {
+	if a.contestDone == nil {
+		a.contestDone = map[string]string{}
+	}
+	a.contestDone[key] = id
+}
+
+// contestCached 同样的任务跑完过、结果还在，就回它的 id；没有回空
+func (a *App) contestCached(key string) string {
+	a.contestMu.Lock()
+	id := a.contestDone[key]
+	a.contestMu.Unlock()
+	if key == "" || id == "" {
+		return ""
+	}
+	if contestResultOK(filepath.Join(a.contestJobsDir(), id)) {
+		return id
+	}
+	a.contestMu.Lock()
+	if a.contestDone[key] == id {
+		delete(a.contestDone, key)
+	}
+	a.contestMu.Unlock()
+	return ""
 }
 
 // contestNextLocked 没有任务在跑时启动队首（调用时持有 contestMu）
@@ -555,7 +605,12 @@ func (a *App) contestNextLocked() {
 // contestFinishLocked 任务结束：记状态、落盘、启动下一个（调用时持有 contestMu）
 func (a *App) contestFinishLocked(j *contestJob, state, msg string) {
 	j.State, j.Err = state, msg
-	_ = writeJSON(filepath.Join(j.Dir, "state.json"), map[string]any{"state": state, "error": msg}, 0o644)
+	st := map[string]any{"state": state, "error": msg}
+	if state == "done" && j.Key != "" {
+		st["key"] = j.Key
+		a.contestRememberLocked(j.Key, j.ID)
+	}
+	_ = writeJSON(filepath.Join(j.Dir, "state.json"), st, 0o644)
 	if a.contestRunning == j {
 		a.contestRunning = nil
 	}
@@ -739,7 +794,7 @@ func (a *App) handleContestCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSONResp(w, 200, map[string]any{"ok": true})
 }
 
-// contestRecover 启动时：上次没结束的任务标失败；超过 contestKeep 的任务目录删掉
+// contestRecover 启动时：上次没结束的任务标失败；超过 contestKeep 的任务目录删掉；还在的结果记进缓存
 func (a *App) contestRecover() {
 	ents, err := os.ReadDir(a.contestJobsDir())
 	if err != nil {
@@ -754,8 +809,13 @@ func (a *App) contestRecover() {
 			_ = os.RemoveAll(dir)
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(dir, "state.json")); os.IsNotExist(err) {
+		var st struct{ State, Key string }
+		if err := readJSON(filepath.Join(dir, "state.json"), &st); os.IsNotExist(err) {
 			_ = writeJSON(filepath.Join(dir, "state.json"), map[string]any{"state": "failed", "error": "服务重启了，请重新模拟"}, 0o644)
+		} else if err == nil && st.State == "done" && st.Key != "" {
+			a.contestMu.Lock()
+			a.contestRememberLocked(st.Key, e.Name())
+			a.contestMu.Unlock()
 		}
 	}
 }
@@ -951,6 +1011,11 @@ func (a *App) contestGC(now time.Time) {
 		if now.Sub(j.created) > contestKeep {
 			delete(a.contestJobs, id)
 			_ = os.RemoveAll(j.Dir)
+		}
+	}
+	for key, id := range a.contestDone {
+		if _, err := os.Stat(filepath.Join(a.contestJobsDir(), id)); err != nil {
+			delete(a.contestDone, key)
 		}
 	}
 	a.contestMu.Unlock()

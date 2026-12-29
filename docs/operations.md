@@ -128,6 +128,8 @@
         -cards <素材>/skill_cards,<补的卡面目录> -drinks <素材>/drinks -supports $GKBENCH_DATA/static/supports.json -out $GKBENCH_DATA/static
     # -supports：给支援卡发的 P 道具标 src=support（P 道具另有 exam = 考试里有效果，取主数据 isExamEffect）；竞技场选道具只列偶像卡自带的
     # 和 exam + support 的。所以先生成 supports.json（下面「支援卡目录」）再生成卡牌目录；不给 -supports 时竞技场不按这两项筛。
+    # 解锁 P 等级（unlock）取 ProduceCard.unlockProducerLevel；换卡（话题沸腾、脚光这 31 张）自己没有这一项，等级在 ProduceCardConversion
+    # 的条件里（cd_producer_level-075 = 75 级），原来那张的编号记在 from。旧目录没有这两项时图鉴会把换卡写成「初始」，所以改完要重跑一次。
     # 技能卡每档带 nodup（主数据 noDeckDuplication，不可重复）：竞技场一份回忆里不让重复放、主副都放时标「不进卡组」；旧目录没有这一项时页面当可重复。
     # 新卡没图时：从游戏资源导出（digital-hiro-research/gkmas-assets/tools/export_card_icons.py <资源名>…），
     # 把导出目录加进 -cards；已有的小图不会重做。
@@ -217,6 +219,18 @@ H.I.F / N.I.A / 初的 `insights-<模式>.json` 里，排行榜记录的 `deck_c
 - **onnxruntime 的 wasm**：随网页构建走（`assets/ort-wasm-simd-threaded-<hash>.wasm`，14.8 MB，`immutable` 长缓存），`deploy-web.sh` 会一起带上。线上 nginx 的 `gzip_types` 目前没有 `application/wasm`，加上以后 wasm 传输从 14.8 MB 降到 3.8 MB（模型文件压不了多少，不用加）：`gzip_types … application/wasm;` 后 `nginx -t && systemctl reload nginx`。玩家第一次导入要下载约 13 MB（没开 wasm 压缩时约 25 MB），之后走浏览器缓存。
 - **新卡上线后**：先照上面「卡牌目录和小图」重跑 `cmd/catalog`（新卡缺图时把导出的卡面目录加进 `-cards`），再用同一组素材目录重跑 `build-icon-index.mjs`，把新的 `catalog.icons.json` 放进 `$GKBENCH_DATA/static/`，不用重启、不用重新构建网页。索引里没有的卡在核对面板里标红（认不出），玩家可以自己补。
 - **改识别代码后**：本机测试台 `cd web && CATALOG=… ICON_INDEX=… SEASONS=… OCR_MODEL=… node scripts/screenshot/eval.mjs`（截图和标注只在本机，见脚本开头），结果不能比上一次差。
+
+竞技场的编成码用统合码 GKMSCode（`Gkmscode` 开头，和 GKMS 网站通用）：满编的编成一百来个字符，以前的 GC1 要六百左右；抄错一个字会认出来。接口 `POST /api/contest/code`（`server/contest_code.go`，编码、解码都走它，每个地址每分钟 60 次），由单独的子进程 `python -B -m gkbench.codes` 做，第一次用到才起，只用标准库；命令默认取 `GKBENCH_WORKER` 的解释器，要换用 `GKBENCH_CODES`。模块和字典在 `gkbench/vendor/GKMSCode`（更新办法见 `gkbench/vendor/README.md`）。
+
+- 分享链接 `/contest?c=<码>`；结果分享 `/contest?r=<码>`，局数和几个统计值写在码的备注里，校验连备注一起算。
+- 码里只有最终三维和体力：没有编成名，也不分主、副回忆各自的数值。
+- 以前的 `GC1` 编成码、`GS1` 结果链接照样能打开，不再生成。`GC1` 仍在浏览器本机用（保存的编成、历史记录）。
+- 上线顺序：先更新 Python 部分和服务器，再部署网页；反过来的话那段时间「复制编成码」会报错。
+
+竞技场的缓存（刷新、改回来都不用重来）：
+
+- 同样的编成、舞台、局数在同一版模拟数据下跑过，提交时直接给那次的结果（`contestKey`，接口回 `cached: true`），不排队、不算提交次数；种子是固定的，重跑也是一样的分数。结果随任务目录留 7 天，重启后从 `state.json` 的 `key` 认回来；换包或赛季数据更新后自动失效。
+- 浏览器里：编成、最近一次模拟存 localStorage，关了标签页再打开还在；开着的弹窗、贴了一半的字、核对到一半的截图、滚到的位置存 sessionStorage（`web/src/lib/keep.ts`），刷新后接着来，在站内离开这一页就清掉。
 
 竞技场「导入编成码或链接」里也收 gktools（Gakumas Tools，gktools.ris.moe）模拟器的链接，`/contest?<gktools 链接的查询串>` 打开时也会导入（接口 `POST /api/contest/import`，`server/contest_import.go`，换算在 `server/gktools/`）。链接里是 gktools 自己的编号，先换成名字，再按日文名在卡牌目录里找；定制按目录里 `custom.dirs[].kind`（`cmd/catalog` 生成）配，旧目录没有这一项时只能按顺序配，有几张卡会配错，所以上线时要重跑一次 `cmd/catalog`。
 

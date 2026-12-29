@@ -1,0 +1,7 @@
+{"format": "gkmscode.slots.v1", "slots": [
+  {"character": "fktn", "name": "ガラクタロード", "plan": 3, "like": "i_card-fktn-3-019", "own": {"idol": [["i_card-fktn-3-901", "i_card-fktn-3-018"]], "card": [["p_card-02-ido-3_901", "p_card-02-ido-3_199"], ["p_card-02-ido-3_902", "p_card-02-ido-3_212"]], "item": [["pitem_02-3-901-0", "pitem_02-3-331-0"], ["pitem_02-3-901-1", "pitem_02-3-331-1"]]}},
+  {"character": "hume", "name": "ガラクタロード", "plan": 2, "like": "i_card-hume-3-022", "own": {"idol": [["i_card-hume-3-901", "i_card-hume-3-020"]], "card": [["p_card-01-ido-3_903", "p_card-01-ido-3_207"], ["p_card-01-ido-3_904", "p_card-01-ido-3_220"], ["p_card-01-ido-3_905", "p_card-01-ido-3_340"]], "item": [["pitem_01-3-902-0", "pitem_01-3-335-0"], ["pitem_01-3-902-1", "pitem_01-3-335-1"]]}, "extra": {"p_card-01-ido-3_905": "皆さんを夢中に（輝）"}},
+  {"character": "amao", "name": "ガラクタロード", "plan": 3, "like": "i_card-amao-3-023", "own": {"idol": [["i_card-amao-3-901"]], "card": [["p_card-02-ido-3_906"], ["p_card-02-ido-3_907"]], "item": [["pitem_02-3-903-0"], ["pitem_02-3-903-1"]]}},
+  {"character": "ssmk", "name": "ガラクタロード", "plan": 4, "like": "i_card-ssmk-3-018", "own": {"idol": [["i_card-ssmk-3-901"]], "card": [["p_card-03-ido-3_908"], ["p_card-03-ido-3_909"]], "item": [["pitem_03-3-904-0"], ["pitem_03-3-904-1"]]}},
+  {"character": "hmsz", "name": "海奏ララバイ", "plan": 3, "like": "i_card-hmsz-3-018", "own": {"idol": [["i_card-hmsz-3-022"]], "card": [["p_card-02-ido-3_297"]], "item": [["pitem_02-3-398-0"], ["pitem_02-3-398-1"]]}}
+]}

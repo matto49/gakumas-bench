@@ -6,6 +6,7 @@ import { cardName, spriteUrl, useCatalog } from '../../lib/catalog'
 import type { Catalog } from '../../lib/api'
 import type { DeckCard } from '../../lib/assist'
 import { fetchApi } from '../../lib/query'
+import { useKept } from '../../lib/keep'
 import { seasonLabel, srcOf, withSrc, type ContestLoadout, type ContestSeasons, type Quad } from '../../lib/contest'
 import type { Box, CardField, Field, ItemField, KitProgress, Recognition, StageCandidate } from '../../lib/screenshot'
 import { Button } from '@/components/ui/button'
@@ -121,6 +122,24 @@ function countLeft(r: Recognition, d: Draft) {
   return { unsure, missing }
 }
 
+// ---------------------------------------------------------------- 核对到一半刷新了也接着来
+/** 读到的内容、改到一半的草稿、缩小过的截图（核对时对照用） */
+type KeptReview = { r: Recognition; w: number; h: number; url: string; d: Omit<Draft, 'fixed'> & { fixed: string[] } }
+const isKeptReview = (x: unknown): x is KeptReview => {
+  const k = x as KeptReview | null
+  return !!k && typeof k === 'object' && !!k.r?.fields && !!k.d && Array.isArray(k.d.fixed) && typeof k.url === 'string' && k.url.startsWith('data:image/')
+}
+
+/** 截图缩到高 1000 以内的 JPEG：原图几 MB，标签页存不下 */
+function thumb(bmp: ImageBitmap) {
+  const k = Math.min(1, 1000 / Math.max(bmp.width, bmp.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(bmp.width * k)
+  c.height = Math.round(bmp.height * k)
+  c.getContext('2d')?.drawImage(bmp, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.75)
+}
+
 // ---------------------------------------------------------------- 弹窗
 type Phase =
   | { k: 'pick' }
@@ -138,9 +157,14 @@ export function ScreenshotImport({ open, file, seasons, current, onClose, onFill
   onClose: () => void
   onFill: (l: ContestLoadout, n: ShotNotice) => void
 }) {
-  const [phase, setPhase] = useState<Phase>({ k: 'pick' })
-  const [img, setImg] = useState<{ url: string; file: File } | null>(null)
-  const [draft, setDraft] = useState<Draft | null>(null)
+  const [kept, setKept] = useKept<KeptReview | null>('contest.shot.review', null, isKeptReview)
+  const [phase, setPhase] = useState<Phase>(() => (kept ? { k: 'review', r: kept.r, w: kept.w, h: kept.h } : { k: 'pick' }))
+  const [img, setImg] = useState<{ url: string; file: File | null } | null>(() => (kept ? { url: kept.url, file: null } : null))
+  const [draft, setDraftState] = useState<Draft | null>(() => (kept ? { ...kept.d, fixed: new Set(kept.d.fixed) } : null))
+  const setDraft = (d: Draft | null) => {
+    setDraftState(d)
+    setKept((k) => (d && k ? { ...k, d: { ...d, fixed: [...d.fixed] } } : null))
+  }
   const token = useRef(0)
 
   const go = async (f: File) => {
@@ -178,7 +202,9 @@ export function ScreenshotImport({ open, file, seasons, current, onClose, onFill
       setPhase({ k: 'error', title: r.error ?? '这张图没读出来', next: '照下面的样子截好，再点「换一张截图」', guide: true })
       return
     }
-    setDraft(initDraft(r, current))
+    const d = initDraft(r, current)
+    setDraftState(d)
+    setKept({ r: { ...r, debug: { ...r.debug, boxes: [] } }, w: bmp.width, h: bmp.height, url: thumb(bmp), d: { ...d, fixed: [] } })
     setPhase({ k: 'review', r, w: bmp.width, h: bmp.height })
   }
 
@@ -222,7 +248,7 @@ export function ScreenshotImport({ open, file, seasons, current, onClose, onFill
                   <p className="mt-1 pl-6 text-[13px] text-red-700">{phase.next}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {phase.retry && img && <Button className="h-[44px]" onClick={() => void go(img.file)}><RotateCcw size={15} />重试</Button>}
+                  {phase.retry && img?.file && <Button className="h-[44px]" onClick={() => void go(img.file!)}><RotateCcw size={15} />重试</Button>}
                   <PickButton onFile={(f) => void go(f)} primary={!phase.retry}>换一张截图</PickButton>
                 </div>
                 {phase.guide && <Guide />}

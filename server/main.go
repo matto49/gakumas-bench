@@ -8,6 +8,7 @@
 //	GKBENCH_WORKER   引擎子进程命令，默认 ".venv/bin/python -m gkbench.worker"（在 GKBENCH_WORKER_DIR 下执行）
 //	GKBENCH_WORKER_DIR  默认 ..（仓库根目录）
 //	GKBENCH_WORKERS  子进程个数，默认 2
+//	GKBENCH_CODES    编成码子进程命令，默认引擎子进程的解释器加 -B -m gkbench.codes
 //
 // 命令
 //
@@ -129,6 +130,8 @@ func main() {
 	app := &App{store: &Store{Data: data}, pool: NewPool(n, argv, env("GKBENCH_WORKER_DIR", "..")),
 		jobs: map[string]*Job{}, hosted: map[string]*Hosted{}, github: loadGithubConf()}
 	defer app.pool.Close()
+	app.codes = codesWorker(argv, env("GKBENCH_WORKER_DIR", ".."))
+	defer app.codes.stop()
 	rep, _, err := app.pool.workers[0].Call(map[string]any{"op": "provenance"})
 	if err != nil {
 		log.Fatalf("引擎子进程起不来：%v", err)
