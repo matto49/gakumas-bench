@@ -8,7 +8,7 @@
 //	catalog.json       cards / drinks / items / enchants：编号 -> 日文名、稀有度、效果文字、小图名；卡带定制方向（custom）；
 //	                   idols：流派、初始参数和成长率、固有技能卡和 P 道具、角色、实装顺序（rel）和日期；
 //	                   charas：有偶像卡的角色（按游戏里的顺序）；memories：效果文字、图标（memicon-*）和所属剧本（scen）；
-//	                   卡和饮料带解锁 P 等级（unlock，0 省略）
+//	                   卡和饮料带解锁 P 等级（unlock，0 省略）；换卡带原来那张的编号（from）
 //	sprites/<asset>.png  96px 小图（只生成用得到的）
 package main
 
@@ -105,7 +105,10 @@ type Card struct {
 	Asset    string            `json:"asset,omitempty"`
 	Up       map[int]CardLevel `json:"up"`
 	Custom   *CardCustom       `json:"custom,omitempty"`
-	Unlock   int               `json:"unlock,omitempty"` // 解锁 P 等级（unlockProducerLevel）；0 = 不靠等级解锁（初始、固有、トラブル）
+	// 解锁 P 等级：unlockProducerLevel；换卡（替换来的卡）自己那一行没有，取 ProduceCardConversion 的条件。
+	// 0 = 不靠等级解锁（初始、固有、トラブル）
+	Unlock int    `json:"unlock,omitempty"`
+	From   string `json:"from,omitempty"` // 换卡：原来那张卡的编号（ProduceCardConversion.beforeProduceCardId）
 	// 专属：只有这张偶像卡（originIdolCardId，含第二张固有卡；originPrimaStellaIdolCardId，启明星 LEGEND 卡）
 	// 或这个角色（"char:" + originCharacterId）能拿到；空 = 谁都能用
 	Own string `json:"own,omitempty"`
@@ -261,6 +264,30 @@ func (t growTables) level(r row) string {
 		return label
 	}
 	return label + "：" + body
+}
+
+var producerLevelRe = regexp.MustCompile(`^cd_producer_level-0*([0-9]+)$`)
+
+// markConversions 换卡（ProduceCardConversion：到了某个 P 等级，可以把一张卡换成另一张）：给换来的那张记上原来是哪张、
+// 几级能换。它自己的 ProduceCard 没有 unlockProducerLevel，以前就被当成开局就有。条件写成 cd_producer_level-075 = P 等级 75。
+// 回标了几张，和条件不是 P 等级、没标上等级的编号
+func markConversions(cards map[string]*Card, rows []row) (int, []string) {
+	n := 0
+	var odd []string
+	for _, r := range rows {
+		c := cards[str(r, "afterProduceCardId")]
+		if c == nil {
+			continue
+		}
+		n++
+		c.From = str(r, "beforeProduceCardId")
+		if m := producerLevelRe.FindStringSubmatch(str(r, "conditionSetId")); m != nil {
+			c.Unlock, _ = strconv.Atoi(m[1])
+		} else {
+			odd = append(odd, str(r, "afterProduceCardId"))
+		}
+	}
+	return n, odd
 }
 
 // CardLevel：一档强化的名字、效果文字和体力消耗。体力消耗（stamina：先扣元气；force_stamina：直接扣体力）不在效果文字里，
@@ -579,6 +606,9 @@ func buildDoc(rd func(string) []row, tx texts, sprite func(string) string, suppo
 				c.Custom.Dirs = append(c.Custom.Dirs, CustomDir{ID: id})
 			}
 		}
+	}
+	if _, odd := markConversions(cards, rd("ProduceCardConversion")); len(odd) > 0 {
+		log.Printf("换卡的解锁条件不是 P 等级，没标等级：%v", odd)
 	}
 	gt := growTables{tx: tx, grow: byID(rd("ProduceCardGrowEffect")), effect: byID(rd("ProduceExamEffect")),
 		trigger: byID(rd("ProduceExamTrigger")), cardEnchant: byID(rd("ProduceCardStatusEnchant"))}

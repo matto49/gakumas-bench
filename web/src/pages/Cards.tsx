@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, type SelectOption } from '../components/Select'
 import { CopyId, Empty, PageHeader, Skeleton } from '../components/ui'
-import { CardDetail, CardImage, Meta, RarityTag, SOURCE, sourceOf, UnlockTag, UP_LABEL } from '../components/CardDetail'
+import { CardDetail, CardImage, isTops, Meta, RarityTag, SOURCE, sourceOf, UnlockTag, UP_LABEL } from '../components/CardDetail'
 import { IdolDetail, IdolTile, MemoryTile } from '../components/IdolCard'
 import { SCENARIO } from '../lib/game'
 import { FilterPanel, SortControl, type Filter } from '../components/CardFilters'
@@ -304,7 +304,7 @@ function SubName({ sub, main }: { sub?: string; main: string }) {
   return <p lang="ja" className="truncate text-[11.5px] leading-snug text-ink-3" title={sub}>{sub}</p>
 }
 
-/** 技能卡一格。右上角标解锁 P 等级（基础卡里开局就有的写「初始」）；sub 是日文原文 */
+/** 技能卡一格。右上角标解锁 P 等级（基础卡里开局就有的写「初始」，TOPS 专用的写「TOPS」）；sub 是日文原文 */
 function CardTile({ id, c, name, sub, base, text, onOpen }: { id: string; c: CatalogCard; name: string; sub?: string; base: boolean; text: string; onOpen: () => void }) {
   const terms = useTerms()
   const src = sourceOf(id)
@@ -324,6 +324,8 @@ function CardTile({ id, c, name, sub, base, text, onOpen }: { id: string; c: Cat
           </div>
           {c.unlock ? (
             <span className="num shrink-0 rounded-[4px] bg-surface-2 px-1.5 py-px text-[11.5px] font-semibold text-ink-2" title={`制作人等级 ${c.unlock} 解锁`}>PLv {c.unlock}</span>
+          ) : isTops(id) ? (
+            <span className="shrink-0 rounded-[4px] bg-surface-2 px-1.5 py-px text-[11.5px] text-ink-3" title="只在 TOPS 里出现">TOPS</span>
           ) : base ? (
             <span className="shrink-0 rounded-[4px] bg-surface-2 px-1.5 py-px text-[11.5px] text-ink-3" title="不用升级，开局就有">初始</span>
           ) : null}
@@ -333,6 +335,7 @@ function CardTile({ id, c, name, sub, base, text, onOpen }: { id: string; c: Cat
           <Meta>{terms.plan[c.plan] ?? c.plan}</Meta>
           <Meta>{terms.category[c.category] ?? c.category}</Meta>
           {src !== 'common' && <Meta>{SOURCE[src]}</Meta>}
+          {c.from && <Meta>换卡</Meta>}
         </div>
         {text && <p className="mt-1.5 text-[12.5px] leading-relaxed whitespace-pre-line text-ink-2">{text}</p>}
       </div>
