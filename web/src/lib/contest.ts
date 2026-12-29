@@ -1,8 +1,9 @@
-// 竞技场（/contest）：赛季、模拟任务接口（server/contest.go）、编成码 GC1、本机保存和历史
+// 竞技场（/contest）：赛季、模拟任务接口（server/contest.go）、编成码、本机保存和历史
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
 import { useApi } from './hooks'
 import { b64url, deflateRaw, inflateRaw, unb64url, type DeckCard } from './assist'
+import { fromCodeDoc, pkgTag, readResultNote, resultNote, toCodeDoc, type CodeDoc } from './contestCode'
 import { normalizeCard } from './contestCards'
 
 // ---------------------------------------------------------------- 赛季
@@ -163,7 +164,9 @@ export function missing(l: ContestLoadout, stage: ContestStage | undefined, idol
   return issues(l, stage, idolPlan)[0]?.text ?? null
 }
 
-// ---------------------------------------------------------------- 编成码 GC1
+// ---------------------------------------------------------------- 编成码
+// 分享用的是统合码 GKMSCode（下面「编成码 GKMSCode」）。GC1 是以前的分享码，几百字；现在只在本机用（保存的编成、历史记录，
+// 要带编成名和主、副两行的数值），别人发来的旧码照样能读
 /** GC1 + base64url(raw deflate(JSON {v, l}))：编成和舞台一起带 */
 export async function packGC1(l: ContestLoadout) {
   return 'GC1' + b64url(await deflateRaw(new TextEncoder().encode(JSON.stringify({ v: 1, l }))))
@@ -183,7 +186,7 @@ const cards = (x: unknown): DeckCard[] =>
 /** 读 GC1；坏码抛一句话的错误。字段逐个过一遍，坏数据不会带进页面 */
 export async function parseGC1(input: string): Promise<ContestLoadout> {
   const code = input.trim()
-  if (!code.startsWith('GC1') || code.length < 8) throw new Error('这不是竞技场编成码（GC1 开头）')
+  if (!code.startsWith('GC1') || code.length < 8) throw new Error('这不是竞技场编成码（Gkmscode 开头）')
   let o: { l?: Record<string, unknown> }
   try {
     o = JSON.parse(new TextDecoder().decode(await inflateRaw(unb64url(code.slice(3)))))
@@ -248,7 +251,8 @@ export type SimState =
 
 const post = <T,>(path: string, body: unknown) => api<T>(path, { method: 'POST', body: JSON.stringify(body) })
 
-export const submitSim = (l: ContestLoadout, runs: number) => post<{ id: string; position: number }>('api/contest/sims', jobOf(l, runs))
+/** cached：同样的编成、局数、数据版本跑过，id 就是那次的，结果马上能取 */
+export const submitSim = (l: ContestLoadout, runs: number) => post<{ id: string; position: number; cached?: boolean }>('api/contest/sims', jobOf(l, runs))
 export const cancelSim = (id: string) => api(`api/contest/sims/${id}`, { method: 'DELETE' }).catch(() => {})
 
 // ---------------------------------------------------------------- 从 gktools 的链接导入
@@ -324,16 +328,45 @@ export function aboutSeconds(s: number) {
   return `约 ${Math.round(s / 60)} 分钟`
 }
 
-// ---------------------------------------------------------------- 结果分享码 GS1
+// ---------------------------------------------------------------- 编成码 GKMSCode
 /** 分享的结果：编成、局数、跑的时候的数据版本和统计值。种子起点固定，同一包版本按同样局数重跑结果完全一样 */
 export type SharedResult = { l: ContestLoadout; runs: number; pkg: string; stats: Pick<SimStats, 'n' | 'min' | 'mean' | 'median' | 'p10' | 'p90' | 'max'> }
 
-/** GS1 + base64url(raw deflate(JSON {v, l, runs, pkg, s})) */
-export async function packGS1(x: SharedResult) {
-  const s = { n: x.stats.n, min: x.stats.min, mean: x.stats.mean, median: x.stats.median, p10: x.stats.p10, p90: x.stats.p90, max: x.stats.max }
-  return 'GS1' + b64url(await deflateRaw(new TextEncoder().encode(JSON.stringify({ v: 1, l: x.l, runs: x.runs, pkg: x.pkg, s }))))
+/** 编成 → 统合码（一百来个字符以内）；给了结果就把几个统计值一起带上 */
+export const packCode = (l: ContestLoadout, result?: Pick<SharedResult, 'runs' | 'stats' | 'pkg'>) =>
+  post<{ text: string }>('api/contest/code', { op: 'encode', doc: toCodeDoc(l), note: result ? resultNote(result) : '' }).then((r) => r.text)
+
+/** 读统合码：编成；分享结果的码还带 shared；notes 是要告诉玩家的 */
+export async function openCode(text: string): Promise<{ l: ContestLoadout; shared: SharedResult | null; notes: string[] }> {
+  const r = await post<{ doc: CodeDoc; note: string | null }>('api/contest/code', { op: 'decode', text })
+  const l = sanitizeLoadout(fromCodeDoc(r.doc))
+  if (!l) throw new Error('码里没有编成')
+  const x = readResultNote(r.note)
+  const notes = r.doc.mode === '%' ? ['这份码填的是得分百分比，本站按三维算：三维用的是码里带的数，核对一下'] : []
+  return { l, shared: x ? { l, ...x } : null, notes }
 }
 
+/** 分享时的数据版本和现在的是不是同一版（旧的 GS1 带整串，统合码带记号） */
+export const samePackage = (shared: string, now: string) => !shared || shared === now || shared === pkgTag(now)
+
+/** 复制还没拿到的文字（码要先问服务器）。Safari 只认点击当下发起的复制，所以把「稍后给」的内容直接交给剪贴板；
+ *  不支持的浏览器等拿到再写。写不进去时弹出来让玩家自己复制 */
+export async function copyLater(text: Promise<string>): Promise<void> {
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })])
+      return
+    } catch { /* 有的浏览器不收 Promise：走下面 */ }
+  }
+  const t = await text
+  try {
+    await navigator.clipboard.writeText(t)
+  } catch {
+    window.prompt('浏览器不让自动复制，长按复制这一段', t)
+  }
+}
+
+// ---------------------------------------------------------------- 旧的结果分享码 GS1（只读）
 export async function parseGS1(input: string): Promise<SharedResult> {
   const code = input.trim()
   if (!code.startsWith('GS1') || code.length < 8) throw new Error('这不是竞技场结果分享码（GS1 开头）')
@@ -396,6 +429,7 @@ export async function pushHistory(l: ContestLoadout, runs: number, s: SimStats) 
     at: new Date().toISOString(), code: await packGC1(l), season: l.season, stage: l.stage, idol: l.idol, name: l.name, runs,
     stats: { n: s.n, mean: s.mean, median: s.median, p10: s.p10, p90: s.p90 },
   }
-  writeList(HISTORY, [h, ...listHistory()].slice(0, 30))
+  // 同一份编成再跑一次（结果是现成的）只留最新的一条
+  writeList(HISTORY, [h, ...listHistory().filter((x) => !(x.code === h.code && x.runs === h.runs && x.stats.mean === h.stats.mean))].slice(0, 30))
 }
 export const clearHistory = () => writeList(HISTORY, [])

@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { useCatalog } from '../lib/catalog'
-import { aboutSeconds, applyGktools, cancelSim, defaultLoadout, importGktools, isDefaultParams, isGktoolsLink, issues, jobOf, packGS1, parseGC1, parseGS1, pushHistory, sanitizeLoadout, seasonLabel, submitSim, useContestSeasons, useSim, type ContestLoadout, type ContestSeasons, type SharedResult, type SimState } from '../lib/contest'
+import { aboutSeconds, applyGktools, cancelSim, copyLater, defaultLoadout, importGktools, isDefaultParams, isGktoolsLink, issues, jobOf, openCode, packCode, parseGC1, parseGS1, pushHistory, samePackage, sanitizeLoadout, seasonLabel, submitSim, useContestSeasons, useSim, type ContestLoadout, type ContestSeasons, type SharedResult, type SimState } from '../lib/contest'
 import { int } from '../lib/format'
 import { forSim } from '../lib/contestCards'
+import { findCode } from '../lib/contestCode'
+import { useKept, useKeptScroll } from '../lib/keep'
 import { activeDraft, draftKey, hasContent, putDraft, readDrafts, switchStage, writeDrafts, type Drafts } from '../lib/contestDrafts'
 import { Button } from '@/components/ui/button'
 import { ContestTabs, PlanText, StageBar, StageItems } from '../components/contest/Common'
@@ -47,7 +49,8 @@ function readRuns(max: number) {
 /** 两份编成跑出来是不是同一个任务（编成名、主副两行的写法不算） */
 const sameJob = (a: ContestLoadout, b: ContestLoadout) => JSON.stringify(jobOf(a, 0)) === JSON.stringify(jobOf(b, 0))
 
-/** 每个舞台最近一次模拟（任务 id、当时的编成和局数、跑完记进历史没有）；存 sessionStorage，跑的时候刷新页面也能接上 */
+/** 每个舞台最近一次模拟（任务 id、当时的编成和局数、跑完记进历史没有）：跑的时候刷新页面能接上，关了标签页再打开结果也还在
+ *  （结果在服务器上留 7 天）。这个标签页自己的（sessionStorage）优先，没有再用本机最近存的（localStorage） */
 type SimRun = { id: string; ran: { lo: ContestLoadout; runs: number }; recorded: boolean }
 function readSimRuns(): Record<string, SimRun> {
   const one = (v: { id?: unknown; ran?: { lo?: unknown; runs?: unknown }; recorded?: unknown } | null | undefined): SimRun | null => {
@@ -56,7 +59,7 @@ function readSimRuns(): Record<string, SimRun> {
     return { id: v.id, ran: { lo, runs: typeof v.ran?.runs === 'number' ? v.ran.runs : 0 }, recorded: v.recorded === true }
   }
   try {
-    const v = JSON.parse(sessionStorage.getItem(RUN) ?? 'null')
+    const v = JSON.parse(sessionStorage.getItem(RUN) ?? localStorage.getItem(RUN) ?? 'null')
     if (!v || typeof v !== 'object') return {}
     // 旧格式只有一次模拟：放到它那个舞台
     if ('id' in v) { const r = one(v); return r ? { [draftKey(r.ran.lo.season, r.ran.lo.stage)]: r } : {} }
@@ -69,6 +72,11 @@ function readSimRuns(): Record<string, SimRun> {
   } catch {
     return {}
   }
+}
+
+const isShared = (v: unknown): v is { key: string; x: SharedResult } => {
+  const x = (v as { x?: SharedResult } | null)?.x
+  return !!x && typeof (v as { key?: unknown }).key === 'string' && !!x.l && typeof x.runs === 'number' && typeof x.stats?.mean === 'number'
 }
 
 export function ContestPage() {
@@ -107,11 +115,12 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
   draftsRef.current = drafts
   const maxRuns = seasons.max_runs ?? 2000
   const [runs, setRunsState] = useState(() => readRuns(maxRuns))
-  // 别人分享的结果（?r=GS1…）：编成带入，分享者的数字先摆着，按同样局数重跑就是同一组种子
-  const [sharedAt, setShared] = useState<{ key: string; x: SharedResult } | null>(null)
+  // 别人分享的结果（?r=…）：编成带入，分享者的数字先摆着，按同样局数重跑就是同一组种子
+  const [sharedAt, setShared] = useKept<{ key: string; x: SharedResult } | null>('contest.shared', null, isShared)
   const shared = sharedAt?.key === key ? sharedAt.x : null
   // 从 gktools 链接导入时没带上 / 要看一下的地方（显示在编成上面）
-  const [linkNotes, setLinkNotes] = useState<string[] | null>(null)
+  const [linkNotes, setLinkNotes] = useKept<string[] | null>('contest.notes', null, (x): x is string[] => Array.isArray(x) && x.every((n) => typeof n === 'string'))
+  useKeptScroll('contest.y')
   const loRef = useRef(lo)
   loRef.current = lo
   const setRuns = (n: number) => {
@@ -123,20 +132,35 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
   useEffect(() => {
     if (!seasons.seasons.some((s) => s.id === lo.season)) setDrafts((d) => switchStage(d, seasons.seasons[0]?.id ?? '', 0))
   }, [seasons, lo.season])
-  // 分享链接或比较页「载入」：?c=<GC1>
+  // 统合码的分享链接：?c=<编成>、?r=<编成和结果>
+  useEffect(() => {
+    const code = findCode(params.get('c') ?? params.get('r') ?? '')
+    if (!code) return
+    setParams({}, { replace: true })
+    openCode(code).then(
+      ({ l, shared: x, notes }) => {
+        setLo(l)
+        setLinkNotes(notes.length ? notes : null)
+        if (x) { setRunsState(clampRuns(x.runs, maxRuns)); setShared({ key: draftKey(l.season, l.stage), x }) }
+        else toast.success('编成已带入')
+      },
+      (e: Error) => toast.error('链接里的编成读不出来', { description: e.message }),
+    )
+  }, [params, setParams, maxRuns])
+  // 比较页「载入」和以前的分享链接：?c=<GC1>
   useEffect(() => {
     const code = params.get('c')
-    if (!code) return
+    if (!code || findCode(code)) return
     setParams({}, { replace: true })
     parseGC1(code).then(
       (l) => { setLo(l); toast.success('编成已带入', { description: l.name || undefined }) },
       (e: Error) => toast.error('链接里的编成读不出来', { description: e.message }),
     )
   }, [params, setParams])
-  // 结果分享链接：?r=<GS1>
+  // 以前的结果分享链接：?r=<GS1>
   useEffect(() => {
     const code = params.get('r')
-    if (!code) return
+    if (!code || findCode(code)) return
     setParams({}, { replace: true })
     parseGS1(code).then(
       (x) => { setLo(x.l); setRunsState(clampRuns(x.runs, maxRuns)); setShared({ key: draftKey(x.l.season, x.l.stage), x }) },
@@ -181,7 +205,8 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
   // 每个舞台各自最近一次模拟：右边显示当前舞台的
   const [simRuns, setSimRuns] = useState<Record<string, SimRun>>(readSimRuns)
   useEffect(() => {
-    try { sessionStorage.setItem(RUN, JSON.stringify(simRuns)) } catch { /* 存不了就算了 */ }
+    const v = JSON.stringify(simRuns)
+    try { sessionStorage.setItem(RUN, v); localStorage.setItem(RUN, v) } catch { /* 存不了就算了 */ }
   }, [simRuns])
   const cur = simRuns[key]
   const simId = cur?.id ?? null
@@ -190,6 +215,14 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
   const submitErr = submitErrAt?.key === key ? submitErrAt.msg : null
   const sim = useSim(simId)
   const st = sim.data
+  // 记着的那次模拟服务器上已经清掉了（只留 7 天）：不当成出错，说一句，重跑就有
+  const [goneAt, setGone] = useState<string | null>(null)
+  const gone = (sim.error as { status?: number } | null)?.status === 404
+  useEffect(() => {
+    if (!gone) return
+    setGone(key)
+    setSimRuns((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== key)))
+  }, [gone, key])
   const busy = !!simId && (!st || st.state === 'queued' || st.state === 'running')
   const resultRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -205,10 +238,12 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
   const run = async (n: number = runs) => {
     setSubmitErr(null)
     setShared(null)
+    setGone(null)
     try {
       // 不可重复的卡撞了：按游戏规则（强化 → 定制 → 主回忆在前）挑好再交给模拟包（它只留第一张）
       const r = await submitSim(forSim(cat, lo), n)
       setSimRuns((m) => ({ ...m, [key]: { id: r.id, ran: { lo, runs: n }, recorded: false } }))
+      if (r.cached) toast.message('这份编成跑过了，直接给上次的结果', { description: '同样的编成、局数和数据版本，重跑也是一样的分数' })
     } catch (e) {
       setSubmitErr({ key, msg: (e as Error).message })
     }
@@ -223,14 +258,19 @@ function Simulator({ seasons }: { seasons: ContestSeasons }) {
         linkNotes={linkNotes} onLinkNotes={setLinkNotes} />
       <div ref={resultRef} className="min-w-0 scroll-mt-20">
         {submitErr && <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">{submitErr}</p>}
-        {sim.error && <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">取不到模拟进度：{(sim.error as Error).message}</p>}
+        {goneAt === key && !st && <p className="mb-3 rounded-xl border border-line bg-surface-2 px-4 py-3 text-[13.5px] text-ink-2">上次的结果只留 7 天，已经清掉了；编成还在，点「模拟」重跑。</p>}
+        {sim.error && !gone && <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] text-red-700">取不到模拟进度：{(sim.error as Error).message}</p>}
         {shared && <SharedBanner x={shared} pkg={seasons.package} canRun={problems.length === 0 && !busy} onRun={() => void run(clampRuns(shared.runs, maxRuns))} />}
         {st && <RunStatus st={st} onCancel={() => simId && void cancelSim(simId).then(() => sim.refetch())} />}
         {st?.state === 'done' && <Result r={st.result} runs={ranWith?.runs ?? st.result.stats.n} stale={stale} deck={ranWith?.lo}
           onShare={ranWith && !stale ? async () => {
-            const code = await packGS1({ l: ranWith.lo, runs: ranWith.runs, pkg: seasons.package, stats: st.result.stats })
-            await navigator.clipboard.writeText(`${location.origin}/contest?r=${code}`)
-            toast.success('结果分享链接已复制', { description: '对方打开能看到这份编成和你的分数，点一下按同样的种子重跑' })
+            const code = packCode(ranWith.lo, { runs: ranWith.runs, pkg: seasons.package, stats: st.result.stats })
+            try {
+              await copyLater(code.then((c) => `${location.origin}/contest?r=${c}`))
+              toast.success('结果分享链接已复制', { description: '对方打开能看到这份编成和你的分数，点一下按同样的种子重跑' })
+            } catch (e) {
+              toast.error('分享链接没生成出来', { description: (e as Error).message })
+            }
           } : undefined} />}
         {!st && !submitErr && !shared && (
           <div className="rounded-2xl border border-dashed border-line-strong p-6 text-[13.5px] leading-relaxed text-ink-2 max-lg:hidden">
@@ -251,7 +291,7 @@ function SharedBanner({ x, pkg, canRun, onRun }: { x: SharedResult; pkg: string;
       <p className="font-semibold text-ink">分享的结果（{s.n} 局）</p>
       <p className="num mt-1">平均 <b className="text-ink">{Math.round(s.mean).toLocaleString()}</b> · 中位 <b className="text-ink">{Math.round(s.median).toLocaleString()}</b> · P10 {Math.round(s.p10).toLocaleString()} · P90 {Math.round(s.p90).toLocaleString()} · 最低 {Math.round(s.min).toLocaleString()} · 最高 {Math.round(s.max).toLocaleString()}</p>
       <p className="mt-1 text-[12.5px] text-ink-3">
-        编成已经带入左边。{x.pkg && x.pkg !== pkg ? `分享时的数据版本是 ${x.pkg}，网站现在是 ${pkg}，重跑的结果可能不一样。` : '数据版本相同，按同样局数重跑会得到同样的分数。'}
+        编成已经带入。{samePackage(x.pkg, pkg) ? '数据版本相同，按同样局数重跑会得到同样的分数。' : '分享以后网站的模拟数据更新过，重跑的结果可能不一样。'}
       </p>
       <Button className="mt-3 h-[44px]" disabled={!canRun} onClick={onRun}>按同样的种子重跑 {x.runs} 局</Button>
     </div>

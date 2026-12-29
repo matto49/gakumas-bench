@@ -5,11 +5,13 @@ import { idolThumbUrl, spriteUrl, useAltCatalog, useCatalog, useLang, useTerms }
 import type { Catalog } from '../../lib/api'
 import type { DeckCard } from '../../lib/assist'
 import {
-  aboutSeconds, applyGktools, bonusPermils, defaultLoadout, defaultParams, firstFittingStage, importGktools, isDefaultParams, isGktoolsLink, packGC1, parseGC1, planFits, saveLoadout, seasonLabel,
+  aboutSeconds, applyGktools, bonusPermils, copyLater, defaultLoadout, defaultParams, firstFittingStage, importGktools, isDefaultParams, isGktoolsLink, openCode, packCode, parseGC1, planFits, saveLoadout, seasonLabel,
   srcOf, stagePlan, useEstimate, withSrc, DEFAULT_STAMINA, type ContestLoadout, type ContestSeasons, type IssueField, type Quad,
 } from '../../lib/contest'
 import { addItem, blockAdd, cardRules, fitBatch, CARD_GROUPS, ITEM_GROUPS, idolChar, idolChoices, itemOrder, pushHistory, removeHistory, normalizeCard, setCustom as withCustom, signatures } from '../../lib/contestCards'
+import { findCode } from '../../lib/contestCode'
 import { draftKey, hasContent, moveDraft, type Drafts } from '../../lib/contestDrafts'
+import { isFlag, isText, useKept } from '../../lib/keep'
 import { useApi } from '../../lib/hooks'
 import { aggregate, type UsageData } from '../../lib/usage'
 import { Button } from '@/components/ui/button'
@@ -25,6 +27,7 @@ import { CardBoard, ItemTiles } from './CardBoard'
 import { imageFrom, ScreenshotImport, type ShotNotice } from './ScreenshotImport'
 
 type Pick = null | 'idol' | 'item' | 'main' | 'sub'
+const isPick = (x: unknown): x is Pick => x === 'idol' || x === 'item' || x === 'main' || x === 'sub'
 const CARD_HISTORY_KEY = 'gkbench.contest.cardHistory'
 
 /** 局数：常用几档 + 手填；上限由服务器按模拟包版本给（server/contest.go contestMaxRuns：新包 10000，旧包 2000） */
@@ -83,7 +86,8 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
   const idol = cat?.idols[l.idol]
   const idolOk = !l.idol || planFits(stage, idol?.plan)
   const fitIdx = l.idol && !idolOk ? firstFittingStage(season, idol?.plan) : null
-  const [pick, setPick] = useState<Pick>(null)
+  // 开着的弹窗和里面填了一半的东西刷新后接着来（lib/keep.ts）
+  const [pick, setPick] = useKept<Pick>('contest.pick', null, isPick)
   // 选偶像卡时显示其他计划的偶像（默认只列能上当前舞台的）；每次打开选择框都从「只看能上的」开始
   const [otherPlans, setOtherPlans] = useState(false)
   // 最近选过的技能卡（存在浏览器本地）：选卡弹窗里「这个角色的偶像卡」下面一组，可以删、可以清空（12-07 用户）
@@ -96,26 +100,28 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
     return next
   })
   useEffect(() => { if (pick !== 'idol') setOtherPlans(false) }, [pick])
-  const [custom, setCustom] = useState<{ group: 'main' | 'sub'; i: number } | null>(null)
-  const [importing, setImporting] = useState(false)
-  const [batch, setBatch] = useState(false)
+  const [custom, setCustom] = useKept<{ group: 'main' | 'sub'; i: number } | null>('contest.custom', null, (x): x is { group: 'main' | 'sub'; i: number } =>
+    !!x && typeof x === 'object' && ['main', 'sub'].includes((x as { group: string }).group) && Number.isInteger((x as { i: number }).i))
+  const [importing, setImporting] = useKept('contest.import', false, isFlag)
+  const [batch, setBatch] = useKept('contest.batch', false, isFlag)
   // 从截图导入：弹窗开没开、拖进来 / 粘贴的图；填进去后的提醒（模拟或清空后收起）
-  const [shot, setShot] = useState<{ open: boolean; file: File | null }>({ open: false, file: null })
-  const [shotNote, setShotNote] = useState<ShotNotice | null>(null)
+  const [shotOpen, setShotOpen] = useKept('contest.shot', false, isFlag)
+  const [shotFile, setShotFile] = useState<File | null>(null)
+  const [shotNote, setShotNote] = useKept<ShotNotice | null>('contest.shotNote', null, (x): x is ShotNotice => !!x && typeof x === 'object' && (x as ShotNotice).fromShot === true)
   const [dragging, setDragging] = useState(false)
-  const openShot = (file: File | null) => setShot({ open: true, file })
+  const openShot = (file: File | null) => { setShotFile(file); setShotOpen(true) }
   // 在模拟器页上任何地方粘贴图片都当作截图导入（粘贴的是文字就不管）
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const f = imageFrom(e.clipboardData?.items)
       if (!f) return
       e.preventDefault()
-      setShot({ open: true, file: f })
+      openShot(f)
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
-  }, [])
-  const [runsText, setRunsText] = useState<string | null>(null)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const [runsText, setRunsText] = useKept<string | null>('contest.runs', null, isText)
   const maxRuns = seasons.max_runs ?? 2000
   const est = useEstimate(runs)
   const permils = bonusPermils(stage?.curve, l.params, l.support)
@@ -270,15 +276,11 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
     onChange(defaultLoadout(l.season, l.stage, stage))
     toast(`舞台 ${l.stage + 1} 的编成已清空`, { action: { label: '撤销', onClick: () => book.restore(before) } })
   }
-  const copyCode = async () => {
-    await navigator.clipboard.writeText(await packGC1(l))
-    toast.success('编成码已复制', { description: '发给别人，或者在「导入编成码」里贴回来' })
-  }
-  const copyLink = async () => {
-    const code = await packGC1(l)
-    await navigator.clipboard.writeText(`${location.origin}/contest?c=${code}`)
-    toast.success('分享链接已复制', { description: '打开就是这份编成和舞台' })
-  }
+  // 分享用统合码（Gkmscode 开头，一百来个字符以内，和 GKMS 网站通用）：编码在服务器上，所以是「稍后给」
+  const share = (text: Promise<string>, done: string, description: string) =>
+    copyLater(text).then(() => toast.success(done, { description }), (e: Error) => toast.error('编成码没生成出来', { description: e.message }))
+  const copyCode = () => share(packCode(l), '编成码已复制', '发给别人，或者在「导入编成码」里贴回来；GKMS 网站也能读')
+  const copyLink = () => share(packCode(l).then((c) => `${location.origin}/contest?c=${c}`), '分享链接已复制', '打开就是这份编成和舞台')
   const save = async () => {
     const name = l.name.trim() || `${idol?.name ?? '编成'} · ${seasonLabel(season)} 舞台 ${l.stage + 1}`
     if (await saveLoadout(l, name)) toast.success('存到本机了', { description: name })
@@ -310,7 +312,7 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
 
   return (
     <section className="relative space-y-5 rounded-2xl border border-line bg-surface p-4 sm:p-5"
-      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') && !shot.open) { e.preventDefault(); setDragging(true) } }}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') && !shotOpen) { e.preventDefault(); setDragging(true) } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }}
       onDrop={(e) => {
         if (!dragging) return
@@ -346,7 +348,7 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
       {linkNotes && (
         <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900" role="status">
           <div className="min-w-0">
-            <b>从 gktools 链接导入的，这些没带上或要看一下：</b>
+            <b>导入的编成，这些没带上或要看一下：</b>
             <ul className="mt-1 list-disc space-y-0.5 pl-5">{linkNotes.map((n, i) => <li key={i} className="break-words">{n}</li>)}</ul>
           </div>
           <button type="button" onClick={() => onLinkNotes(null)} className="shrink-0 cursor-pointer rounded-md px-2 py-1 text-[12.5px] font-semibold hover:bg-amber-100">知道了</button>
@@ -554,10 +556,10 @@ export function Editor({ seasons, value, onChange, book, runs, setRuns, onRun, p
         <CustomizeDialog card={l[custom.group][custom.i]} onClose={() => setCustom(null)}
           onChange={(c) => set({ [custom.group]: l[custom.group].map((x, j) => (j === custom.i ? withCustom(c, c.cz) : x)) } as Partial<ContestLoadout>)} />
       )}
-      <ScreenshotImport open={shot.open} file={shot.file} seasons={seasons} current={l}
-        onClose={() => setShot({ open: false, file: null })} onFill={fillFromShot} />
+      <ScreenshotImport open={shotOpen} file={shotFile} seasons={seasons} current={l}
+        onClose={() => { setShotOpen(false); setShotFile(null) }} onFill={fillFromShot} />
       <ImportDialog open={importing} current={l} onClose={() => setImporting(false)}
-        onLoad={(x) => { onChange(x); onLinkNotes(null); setImporting(false) }}
+        onLoad={(x, notes) => { onChange(x); onLinkNotes(notes.length ? notes : null); setImporting(false) }}
         onLink={(x, notes) => { fillFromLink(x, notes); setImporting(false) }} />
     </section>
   )
@@ -615,16 +617,31 @@ function AddBtn({ onClick, children, icon }: { onClick: () => void; children: Re
   )
 }
 
-/** 导入：贴编成码（GC1 开头）、分享链接（带 ?c=）或 gktools 模拟器的链接（服务器换算，链接里没有的字段保持现在的） */
+/** 导入：贴编成码（Gkmscode 开头的统合码；以前的 GC1 也认）、分享链接（带 ?c=）或 gktools 模拟器的链接（服务器换算，链接里没有的字段保持现在的） */
 function ImportDialog({ open, current, onClose, onLoad, onLink }: {
   open: boolean; current: ContestLoadout; onClose: () => void
-  onLoad: (l: ContestLoadout) => void; onLink: (l: ContestLoadout, notes: string[]) => void
+  onLoad: (l: ContestLoadout, notes: string[]) => void; onLink: (l: ContestLoadout, notes: string[]) => void
 }) {
-  const [text, setText] = useState('')
+  const [text, setText] = useKept('contest.import.text', '', isText)
   const [err, setErr] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const go = async () => {
     const t = text.trim()
+    const code = findCode(t)
+    if (code) {
+      setLoading(true)
+      try {
+        const x = await openCode(code)
+        onLoad(x.l, x.notes)
+        toast.success('编成已带入')
+        setText(''); setErr(null)
+      } catch (e) {
+        setErr((e as Error).message)
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
     const m = t.match(/[?&]c=([^&#\s]+)/)
     if (!m && !/^GC1/i.test(t) && isGktoolsLink(t)) {
       setLoading(true)
@@ -640,12 +657,12 @@ function ImportDialog({ open, current, onClose, onLoad, onLink }: {
       return
     }
     try {
-      let code = t
+      let old = t
       if (m) {
-        try { code = decodeURIComponent(m[1]) } catch { throw new Error('码读不出来，可能没复制全') }
+        try { old = decodeURIComponent(m[1]) } catch { throw new Error('码读不出来，可能没复制全') }
       }
-      const l = await parseGC1(code)
-      onLoad(l)
+      const l = await parseGC1(old)
+      onLoad(l, [])
       toast.success('编成已带入', { description: l.name || undefined })
       setText(''); setErr(null)
     } catch (e) {
@@ -657,9 +674,9 @@ function ImportDialog({ open, current, onClose, onLoad, onLink }: {
       <DialogContent className="flex flex-col gap-3 p-4 sm:max-w-lg">
         <div>
           <DialogTitle className="text-[16px] font-bold">导入编成码或链接</DialogTitle>
-          <DialogDescription className="mt-0.5">贴别人发来的编成码（GC1 开头）、本站的分享链接，或 gktools 模拟器的链接（gktools.ris.moe/simulator/?…），会替换现在的编成</DialogDescription>
+          <DialogDescription className="mt-0.5">贴别人发来的编成码（Gkmscode 开头，GKMS 网站复制的也行；以前 GC1 开头的照样能用）、本站的分享链接，或 gktools 模拟器的链接（gktools.ris.moe/simulator/?…），会替换现在的编成</DialogDescription>
         </div>
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} aria-label="编成码或链接" placeholder={'GC1…\nhttps://gakumas.wiki/contest?c=GC1…\nhttps://gktools.ris.moe/simulator/?stage=…'}
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} aria-label="编成码或链接" placeholder={'GkmscodeC…\nhttps://gakumas.wiki/contest?c=GkmscodeC…\nhttps://gktools.ris.moe/simulator/?stage=…'}
           className="w-full resize-y rounded-xl border border-line bg-surface px-3 py-2 font-mono text-[12.5px] text-ink outline-none focus:border-brand" />
         {err && <p className="text-[12.5px] text-red-600">{err}</p>}
         <div className="flex justify-end gap-2">

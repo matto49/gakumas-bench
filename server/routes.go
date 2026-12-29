@@ -189,6 +189,7 @@ func (app *App) routes(static, web string) http.Handler {
 	api.GET("/contest/estimate", plain(app.handleContestEstimate))
 	api.POST("/contest/sims", plain(app.handleContestSubmit))
 	api.POST("/contest/import", plain(app.handleContestImport))
+	api.POST("/contest/code", plain(app.handleContestCode))
 	api.GET("/contest/sims/:id", plain(app.handleContestGet))
 	api.DELETE("/contest/sims/:id", plain(app.handleContestCancel))
 

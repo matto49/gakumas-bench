@@ -46,6 +46,10 @@ type App struct {
 	contestMasterOnce sync.Once                                       // 赛季数据自动更新（contest_master.go）
 	contestMasterM    *contestMaster
 
+	contestDone map[string]string // 跑完的模拟：任务内容和数据版本 → 任务 id（contest.go contestKey）
+
+	codes *Worker // 编成码的子进程（contest_code.go）；nil 时接口回 503
+
 	gktoolsMu  sync.Mutex
 	gktoolsIDs *gktools.Store // 竞技场导入 gktools 链接用的编号表（contest_import.go）；nil 时第一次用到再建
 

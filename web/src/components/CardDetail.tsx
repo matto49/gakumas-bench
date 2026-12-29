@@ -4,7 +4,7 @@ import { diffLines } from '../lib/textdiff'
 import type { CustomCard } from '../lib/guides'
 import { customLabel, hasCustomize, recommendOf, useSceneCustom } from './CustomStats'
 import { CustomizeSection } from './CardCustomize'
-import { spriteUrl, useLang, useTerms } from '../lib/catalog'
+import { spriteUrl, useCatalog, useLang, useTerms } from '../lib/catalog'
 import { CATEGORY_JA } from '../lib/game'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { CopyId, cx } from './ui'
@@ -20,6 +20,9 @@ export function sourceOf(id: string) {
   return k === 'ido' ? 'idol' : k === 'sup' ? 'support' : 'common'
 }
 export const SOURCE: Record<string, string> = { common: '通用', idol: '偶像固有', support: '支援卡' }
+
+/** TOPS 专用的卡（主体性α 这些，编号 p_card-…-ref-…）：只在那个模式里出现，没有解锁等级，也不是开局就有 */
+export const isTops = (id: string) => id.split('-')[2] === 'ref'
 
 const RARITY_STYLE: Record<string, string> = {
   LEGEND: 'bg-[linear-gradient(135deg,oklch(0.8_0.12_330),oklch(0.82_0.12_200),oklch(0.86_0.13_90))] text-ink',
@@ -61,7 +64,23 @@ export function CardTags({ id, c }: { id: string; c: CatalogCard }) {
       <Meta>{terms.category[c.category] ?? c.category}</Meta>
       {sourceOf(id) !== 'common' && <Meta>{SOURCE[sourceOf(id)]}</Meta>}
       {c.unlock ? <UnlockTag lv={c.unlock} /> : null}
+      {c.from && <Meta>换卡</Meta>}
+      {isTops(id) && <Meta>TOPS</Meta>}
     </div>
+  )
+}
+
+/** 换卡：到了那个 P 等级，可以把一张卡换成另一张。两边的详情里都写 */
+function Conversion({ id, c }: { id: string; c: CatalogCard }) {
+  const cat = useCatalog()
+  const name = (x: string) => cat?.cards[x]?.name ?? x
+  const to = Object.entries(cat?.cards ?? {}).find(([, x]) => x.from === id)
+  if (!c.from && !to) return null
+  return (
+    <p className="mt-1 text-[12.5px] text-ink-2">
+      {c.from ? <>换卡：{c.unlock ? `制作人等级 ${c.unlock} 起，` : ''}可以把「{name(c.from)}」换成这张</>
+        : <>{to![1].unlock ? `制作人等级 ${to![1].unlock} 起，` : ''}可以换成「{to![1].name}」</>}
+    </p>
   )
 }
 
@@ -151,6 +170,7 @@ export function CardDetail({ id, c, onClose, open = true, current, customizes, s
                 </p>
               )}
               <div className="mt-1.5"><CardTags id={id} c={c} /></div>
+              <Conversion id={id} c={c} />
               <DialogDescription className="mt-1"><CopyId id={id} /></DialogDescription>
             </div>
           </div>

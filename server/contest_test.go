@@ -197,6 +197,53 @@ func TestContestSimRunsAndReturnsResult(t *testing.T) {
 	}
 }
 
+// 同一份编成、同样局数、同一版数据：结果直接给，不再跑；改了编成、局数或换了包才重跑。重启后也认得
+func TestContestSimSameJobIsNotRunAgain(t *testing.T) {
+	app, h, data := fakeContest(t, `echo x >> ../../ran; `+okWorker)
+	ran := func() int {
+		b, _ := os.ReadFile(filepath.Join(data, "contest", "ran"))
+		return strings.Count(string(b), "x")
+	}
+	submit := func(h http.Handler, m map[string]any) (string, bool) {
+		t.Helper()
+		w := postSim(h, simBody(m), "")
+		var rep struct {
+			ID     string `json:"id"`
+			Cached bool   `json:"cached"`
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &rep)
+		if w.Code != 200 || waitSim(t, h, rep.ID)["state"] != "done" {
+			t.Fatalf("code %d: %s", w.Code, w.Body)
+		}
+		return rep.ID, rep.Cached
+	}
+	first, cached := submit(h, validSim())
+	if again, hit := submit(h, validSim()); cached || !hit || again != first || ran() != 1 {
+		t.Fatalf("again %s hit %v ran %d", again, hit, ran())
+	}
+	more := validSim()
+	more["runs"] = 200
+	if id, hit := submit(h, more); hit || id == first || ran() != 2 {
+		t.Fatalf("more runs: hit %v ran %d", hit, ran())
+	}
+	// 重启：内存里的没了，从盘上的 state.json 认回来
+	app.contestJobs, app.contestDone = nil, nil
+	app.contestRecover()
+	if id, hit := submit(h, validSim()); !hit || id != first || ran() != 2 {
+		t.Fatalf("after restart: hit %v ran %d", hit, ran())
+	}
+	// 换了包：结果可能不一样，重跑
+	_ = os.WriteFile(filepath.Join(app.contest.Root, "PACKAGE"), []byte("aaaaaaa rev607 S58 2026-12-17\n"), 0o644)
+	if _, hit := submit(h, validSim()); hit || ran() != 3 {
+		t.Fatalf("new package: hit %v ran %d", hit, ran())
+	}
+	// 结果被清掉了：重跑
+	_ = os.RemoveAll(filepath.Join(data, "contest", "jobs"))
+	if _, hit := submit(h, validSim()); hit || ran() != 4 {
+		t.Fatalf("result gone: hit %v ran %d", hit, ran())
+	}
+}
+
 func TestContestSimRejectsBadInput(t *testing.T) {
 	_, h, _ := fakeContest(t, okWorker)
 	bad := []func(m map[string]any){
@@ -545,8 +592,10 @@ func TestContestEstimate(t *testing.T) {
 		c.Dir = dir
 		return c
 	}
-	a := postSim(h, simBody(validSim()), "")
-	b := postSim(h, simBody(validSim()), "")
+	other := validSim() // 换一份编成：和上面一样的那份跑过了，会直接给结果
+	other["support_permyriad"] = 200
+	a := postSim(h, simBody(other), "")
+	b := postSim(h, simBody(other), "")
 	var ra, rb struct{ ID string }
 	_ = json.Unmarshal(a.Body.Bytes(), &ra)
 	_ = json.Unmarshal(b.Body.Bytes(), &rb)
